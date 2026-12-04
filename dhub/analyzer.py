@@ -9,6 +9,7 @@ from .agents.main import DEMO_REQUIREMENT as DEMO_REQUIREMENT, MainProcessImpact
 from .agents.runtime import TIME_LIMIT, AgentRuntime, RunDeadlineExceeded, run_before_deadline, run_deadline
 from .config import Settings
 from .llm import LLMError
+from .reports.locale import ReportLocale
 from .sources.codegraph import UnavailableCodeGraphAdapter, load_codegraph
 from .sources.manager import Sources
 from .sources.utils import SourceError
@@ -78,7 +79,9 @@ def answer_chat(settings: Settings, messages: list[dict], emit=None) -> str:
         log.info("Chat %s in %.2f s · %s", outcome, monotonic() - start, runtime.usage_summary() if runtime else "no runtime")
 
 
-def analyze(settings: Settings, requirement: str, emit, set_snapshot) -> tuple[str, dict | None, str | None]:
+def analyze(
+    settings: Settings, requirement: str, emit, set_snapshot, *, locale: ReportLocale = "en",
+) -> tuple[str, dict | None, str | None]:
     start = monotonic()
     runtime = None
     status, report, detail = "failed", None, None
@@ -105,7 +108,7 @@ def analyze(settings: Settings, requirement: str, emit, set_snapshot) -> tuple[s
                     "Some repositories lack a matching CodeGraph index: " + ", ".join(missing_graph)
                     + ". Call relationships are based on available source code."
                 )
-            report = MainProcessImpactAnalyser(runtime).analyze(requirement)
+            report = MainProcessImpactAnalyser(runtime).analyze(requirement, locale=locale)
         if runtime.failure:
             # The model could not deliver a report. Keep the evidence and give the cause.
             status, detail = "failed", runtime.failure

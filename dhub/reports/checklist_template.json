@@ -1,0 +1,68 @@
+{
+  "template_version": "v1-draft-1",
+  "modules": [
+    {
+      "module_id": "M01",
+      "title": {"en": "Shared Configuration", "zh-CN": "公共配置与资产引用"},
+      "questions": {
+        "BA": {"en": "Which campaigns use the changed shared setting or template, and which use copies?", "zh-CN": "哪些活动引用被修改的公共设置或模板，哪些使用复制版本？"},
+        "Dev": {"en": "Which configuration resolution, precedence, and asset refresh paths apply?", "zh-CN": "涉及哪些配置解析、覆盖优先级和资产刷新路径？"},
+        "QA": {"en": "What should regress for existing campaigns, overrides, and missing values?", "zh-CN": "存量活动、覆盖规则和缺失值需要做哪些回归验证？"}
+      }
+    },
+    {
+      "module_id": "M02",
+      "title": {"en": "Lifecycle & Synchronization", "zh-CN": "活动生命周期与跨环境同步"},
+      "questions": {
+        "BA": {"en": "Which campaign or treatment states and versions could be affected?", "zh-CN": "哪些活动或沟通策略的状态和版本可能受影响？"},
+        "Dev": {"en": "Could promotion, runtime assets, or Prod/BOE synchronization change?", "zh-CN": "Promotion、运行时资产或 Prod/BOE 同步是否需要调整？"},
+        "QA": {"en": "What should be checked during promotion, state transitions, and synchronization?", "zh-CN": "Promotion、状态流转和跨环境同步期间需要验证什么？"}
+      }
+    },
+    {
+      "module_id": "M03",
+      "title": {"en": "Batch & Events", "zh-CN": "批处理与实时事件"},
+      "questions": {
+        "BA": {"en": "Could shared history, prepared results, or events affect another execution mode?", "zh-CN": "共享历史、预计算结果或事件是否会影响其他执行模式？"},
+        "Dev": {"en": "Which batch jobs, event consumers, or data contracts need verification?", "zh-CN": "哪些批任务、事件消费者或数据契约需要核对？"},
+        "QA": {"en": "How should online, batch, and event-driven behavior be compared?", "zh-CN": "如何对比实时、批处理和事件驱动路径的行为？"}
+      }
+    },
+    {
+      "module_id": "M04",
+      "title": {"en": "BOE Simulation & Insights", "zh-CN": "BOE 模拟与客群洞察"},
+      "questions": {
+        "BA": {"en": "Could the change affect simulation results, insights, or exported audiences?", "zh-CN": "改动是否会影响模拟结果、客群洞察或导出客群？"},
+        "Dev": {"en": "Do Online Decision, Simulation, Explain, and SQL Export share the affected rule or data?", "zh-CN": "实时决策、模拟、解释和 SQL 导出是否共用受影响的规则或数据？"},
+        "QA": {"en": "Which paths can be compared under equivalent versions, inputs, and data freshness?", "zh-CN": "在版本、输入和数据时效一致时，可以对比哪些路径？"}
+      }
+    },
+    {
+      "module_id": "M05",
+      "title": {"en": "Decision Kernel", "zh-CN": "决策引擎核心流水线"},
+      "questions": {
+        "BA": {"en": "Which decision rules, eligibility conditions, or outcomes change?", "zh-CN": "哪些决策规则、资格条件或决策结果会改变？"},
+        "Dev": {"en": "Which implementation paths, callers, and stage outcomes need changes or verification?", "zh-CN": "哪些实现路径、调用方和阶段结果需要改动或核对？"},
+        "QA": {"en": "Which limits, exceptions, and channel boundaries need regression checks?", "zh-CN": "哪些阈值、例外和渠道边界需要回归验证？"}
+      }
+    },
+    {
+      "module_id": "M06",
+      "title": {"en": "Audit & History", "zh-CN": "审计历史与下游数据契约"},
+      "questions": {
+        "BA": {"en": "Could the change affect recorded reasons or downstream reporting?", "zh-CN": "改动是否会影响记录的原因或下游报表？"},
+        "Dev": {"en": "Which history payloads, schemas, or consumer assumptions could change?", "zh-CN": "哪些历史记录载荷、表结构或消费者假设可能改变？"},
+        "QA": {"en": "Which audit records and downstream assertions need to be checked?", "zh-CN": "需要核对哪些审计记录和下游断言？"}
+      }
+    },
+    {
+      "module_id": "M07",
+      "title": {"en": "Release & Operations", "zh-CN": "环境、性能与上线"},
+      "questions": {
+        "BA": {"en": "Are any rollout conditions or service-level expectations relevant?", "zh-CN": "本需求是否涉及上线条件或服务水平要求？"},
+        "Dev": {"en": "Which environments, settings, dependencies, or rollback conditions need verification?", "zh-CN": "哪些环境、配置、依赖或回滚条件需要核对？"},
+        "QA": {"en": "Should release, fallback, or performance scenarios be verified?", "zh-CN": "是否需要验证上线、降级或性能场景？"}
+      }
+    }
+  ]
+}

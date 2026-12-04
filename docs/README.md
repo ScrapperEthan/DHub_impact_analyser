@@ -2,36 +2,52 @@
 
 DHub（DecisionHub）在开发前分析 Business 或 Developer 提出的变更，定位相关流程步骤、规则、源码、配置和测试，并给出有来源的影响判断与回归场景。目标资料来自 Confluence FD1–FD5、Core Component Documentation 和一个 Git 仓库，仓库语言构成为 94% Python、4% Shell、2% PowerShell。代码调查使用 DHub 自身的 Git 工具；V0 内网联调目标是复用 MDC Assistant 的 CodeGraph 相关 Tools 及底层实现，不依赖 MDC Assistant 应用本身。内置演示使用合成资料。
 
-## 从这里开始
+## 当前运行与交接
 
 | Document | Scope |
 | --- | --- |
 | [Current Status](current-status.md) | 本地实现、测试、内网联调进度与下一步；动态状态的统一入口 |
-| [Expected Workflow](expected-workflow.md) | 三个 Agent 的目标流程、Decision Process Baseline、Frequency Cap 示例、当前 LangGraph 与目标的差距 |
-| [Expected Tools](expected-tools.md) | Main Agent 规划和派单、十个资料工具、数据快照、V0 搜索与 CodeGraph、V1 Hybrid RAG 候选设计 |
 | [Project README](../README.md) | 本地启动、模型配置、导入 Confluence、接入 Git 与 CodeGraph |
 | [内网 PoC 交接](intranet-poc-handoff.md) | 现有 Markdown/HTML 导出、站点 YAML、复用 CodeGraph、端到端验收 |
 | [DHub 源码导读](../dhub/README.md) | 核心模块职责、源码入口和依赖关系 |
 
-## V0 PoC Specifications
+## V1 规格与验收
+
+| Document | Scope |
+| --- | --- |
+| [V1 报告规格](specs/v1/README.md) | 沿用三 Agent 调查，交付全链路 Checklist、证据和三方评审材料 |
+| [V1 界面与报告语言](specs/v1/language.md) | English 默认、简体中文切换、运行语言和历史回放 |
+| [V1 报告与双语验收](validation/v1-acceptance.md) | 报告覆盖和引用、中英文界面与正文、历史兼容 |
+
+## V2 架构候选
+
+| Document | Scope |
+| --- | --- |
+| [V2 领域专家架构](specs/v2/README.md) | Specialist、共享调查和 Main 的职责与升级边界 |
+| [V2 调查编排](specs/v2/orchestration.md) | 候选领域、BOE 触发条件、跨域补查和预算 |
+| [V2 数据与交付契约](specs/v2/contracts.md) | 领域调查约定、任务证据链、V1 报告覆盖扩展 |
+| [V2 实施顺序与验收](validation/v2-acceptance.md) | 内网领域核对、验证次序、案例与 V1/V2 对比 |
+
+## V0 PoC 规格与参考
 
 | Document | Scope |
 | --- | --- |
 | [PoC Requirements](poc-requirements.md) | V0 产品需求、Decision Process Baseline、交付范围 |
 | [Agent Spec](agent-spec.md) | 当前 V0 流程、与目标的交接差异、Agent 职责及工具 |
+| [Expected Workflow](expected-workflow.md) | 三个 Agent 的目标流程、Decision Process Baseline、Frequency Cap 示例、当前 LangGraph 与目标的差距 |
+| [Expected Tools](expected-tools.md) | Main Agent 规划和派单、十个资料工具、数据快照、V0 搜索与 CodeGraph、Hybrid RAG 候选 |
 | [API, UI and Trace](api-ui-trace.md) | API、网页、报告与流式计划和 Trace 契约 |
 | [PoC Acceptance](poc-acceptance.md) | 合成案例、异常场景、真实项目评估 |
 
 ## 版本路线图
 
-V0 的验收范围以 [PoC Requirements](poc-requirements.md) 为准，当前完成情况见 [Current Status](current-status.md)。V1 和 V2+ 列出待评估的候选项目，实际投入取决于真实资料的联调与评估。
+V0 的验收范围以 [PoC Requirements](poc-requirements.md) 为准，当前完成情况见 [Current Status](current-status.md)。V1 先交付 Checklist 报告和中英文界面，V2 在同一报告基线上评估领域专家架构。需求方确认的产品范围是整个 Decision Hub 系统生态，领域划分按内网资料与评审结果确认。 [V1 报告规格](specs/v1/README.md) · [V2 领域专家架构](specs/v2/README.md)
 
-| 能力 | V0 PoC 当前实现与待验证项 | V1 候选 | V2+ 候选 |
+| 能力 | V0 PoC 当前实现与待验证项 | V1 报告与双语 | V2 架构候选 |
 | --- | --- | --- | --- |
-| 业务知识 | 用现有 Confluence 导出验证原文导入、目录与关键词检索、版本化阅读和证据溯源。在 `data/knowledge/wiki/` 预留主题 Wiki 目录 | 完善基线、术语表和别名。评估 OKF Generate Skill 整理主题 Wiki，以及 Wiki 专用检索和 Hybrid RAG | 经治理的规则目录，以及在需要复用规则、流程步骤和实体关系时评估业务知识图谱 |
-| 代码调查 | 单仓库固定 Git 提交、源码和配置及测试的只读检索；绑定真实 `decision-engine-instant-decision-svc` 的 `dev` 分支，复用 MDC Assistant 的 CodeGraph Tools 并验证索引与提交一致性 | 优化代码检索、共享调用识别和图覆盖 | 跨服务、配置及事件依赖识别，持续更新索引 |
-| 影响分析 | 聊天和报告共用主 Agent 的自适应规划、多轮派单、历史发现和证据登记。支持可定位证据与报告内关联 | 加强任务与 findings 的证据关联，扩展历史需求 Golden Set，提升结论和证据质量 | 持久化规则、流程步骤、代码、配置与测试之间的关系，按需增加独立的 persona/simulation 验证 |
-| 产品交付 | 桌面 Web UI 流式显示调查步骤和计划，SQLite 支持分析回放；内网联调、真实需求 PoC 验收与基线评估 | 扩展 BA/Developer 评估范围、授权和数据治理 | 持续更新知识，支持团队复用与流程集成 |
+| 调查 | Main 按需调用 Domain 和 Code，发布或修订计划，登记本次运行证据 | 沿用现有三 Agent 调查、工具和预算，Main 根据已经取得的证据组织终稿 | 依据确认的领域目录加入 Specialist，统一共享调查、跨域补查和核查覆盖 |
+| 资料和证据 | 版本化 Confluence 原文、固定 Git 提交和匹配的 CodeGraph。项目仓库基线是 `decision-engine-instant-decision-svc` 的 `dev` | 沿用现有快照与原文引用，在报告中标清已查范围和缺口 | 按组件、环境和执行模式验证并扩展来源。Topic Wiki、Hybrid RAG 和图覆盖按实际漏检评估 |
+| 报告和页面 | 结构化影响报告、桌面端实时调查和计划、SQLite 回放 | 新增耦合雷达、分模块核查、BA/Dev/QA 评审材料和中英文选项 | 沿用 V1 报告，关联领域核查、任务、findings 和证据，测量跨模块影响召回和开销 |
 
 ### 知识库分期
 
@@ -44,11 +60,11 @@ V0 从 `data/confluence/` 载入带清单的版本化 Markdown，验收原文导
 1. **验证真实 V0。** 复用内网的 Confluence 导出和模型网关，在 `project` 模式绑定真实仓库与 CodeGraph。核对 FD、章节、源码和图索引覆盖，用真实需求验证工具调用和证据链。 [内网步骤](intranet-poc-handoff.md)
 2. **建立 Golden Set。** 选择 BA 与 Developer 已核对的历史变更，标注规则、例外、Step、源码、依赖和回归场景，记录文档和代码版本，优先采用开发前的快照。
 3. **测量 V0 基线。** 统计规则与例外召回、代码影响准确率与召回率、引用正确性、冲突检出、缺少支持的确认项、工具次数和耗时。按检索、工具覆盖和 Main 综合定位漏检或误判。
-4. **用同一批案例验证检索升级。** 评估章节级 BM25/FTS 与向量召回、结果融合及原文追溯，同时沿用现有工具接口。
-5. **加强任务和证据契约。** 为需求、任务和两侧 findings 建立结构化类型，校验结论与原文是否对齐。
-6. **按复用需求持久化关联。** 先用关联表或索引复用已核实的规则、步骤、代码、配置与测试关系。关系复杂度和重复调查量足以支撑投入时，再评估业务知识图谱。CodeGraph 继续用于代码静态依赖。
+4. **验收 V1 报告和语言。** 用同一需求复核 Checklist、证据和回归建议，核对中英文切换、旧报告和回放。 [V1 验收](validation/v1-acceptance.md)
+5. **评估 V2 领域编排。** 先在内网梳理系统范围与评估领域，再用同一批需求比较 V1 和候选领域专家架构的覆盖、准确率和开销。 [V2 验收](validation/v2-acceptance.md)
+6. **按实际缺口评估资料与检索。** 根据已识别的漏检和重复调查，评估 Topic Wiki、混合检索及已核实关联的复用。CodeGraph 继续用于代码静态依赖。 [工具候选](expected-tools.md#25-后续候选--hybrid-rag)
 
-V0 真实需求验收应能在代表性变更上找到正确的规则和实现，列清直接修改与仅需验证的范围，并用原文说明理由。V1 在同一基线之上验证质量和效率改进。当前单工作线程且无账号隔离，适合受控 PoC。进入更广泛的部署前需验证授权、数据隔离、审计和容量。 [项目资料评估](poc-acceptance.md#项目资料上的评估)
+V0 真实需求验收应能在代表性变更上找到正确的规则和实现，列清直接修改与仅需验证的范围，并用原文说明理由。当前单工作线程且无账号隔离，适合受控 PoC。进入更广泛的部署前需验证授权、数据隔离、审计和容量。 [项目资料评估](poc-acceptance.md#项目资料上的评估)
 
 ## 源码导读
 

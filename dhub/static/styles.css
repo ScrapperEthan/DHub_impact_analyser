@@ -24,7 +24,7 @@ button, textarea { font: inherit; }
 button { cursor: pointer; }
 button[disabled] { cursor: wait; opacity: .66; }
 a { color: var(--primary); }
-button:focus-visible, a:focus-visible, textarea:focus-visible, summary:focus-visible {
+button:focus-visible, a:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 3px;
 }
@@ -44,6 +44,8 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, summary:focus-vis
 }
 .site-nav a:hover, .site-nav a[aria-current="page"] { background: #304965; color: #fff; }
 .site-nav a:focus-visible { outline-color: #b6d6ff; }
+.site-nav .locale-control { margin-left: 6px; }
+.site-nav .locale-control select { max-width: 120px; }
 h1 { font-size: clamp(1.24rem, 1.02rem + 1vw, 1.9rem); font-weight: 680; }
 .workspace { padding-block: 25px 42px; }
 .panel {
@@ -163,7 +165,32 @@ textarea::placeholder { color: #59677c; }
 .tag-failed, .tag-change_required, .tag-timeout { color: #8a352f; background: #fbe9e7; }
 
 .report-section + .report-section { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px; }
+.lead + .report-section { margin-top: 12px; }
 .report-section h3 { margin-bottom: 8px; font-size: .98rem; }
+.report-section h4 { margin: 0 0 8px; font-size: .92rem; }
+.report-language { font-size: .8rem; }
+.report-radar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.radar-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 8px; }
+.radar-item p { flex-basis: 100%; margin: 0; }
+.checklist-heading > span { margin-right: 8px; }
+.checklist-row { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
+.checklist-role { font-size: .8rem; font-weight: 650; }
+.report-related { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 9px; margin-top: 6px; font-size: .85rem; }
+.report-link {
+  color: var(--primary);
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  font: inherit;
+}
+.technical-details { margin-top: 5px; }
+.technical-details pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tag-impacted { color: #8a352f; background: #fbe9e7; }
+.tag-not_impacted { color: #165b40; background: #def3e8; }
 .report-section p + p, .report-section p + .inline-tags { margin-top: 9px; }
 .lead { font-weight: 650; white-space: pre-wrap; }
 .text-block { white-space: pre-wrap; }

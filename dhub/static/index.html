@@ -6,16 +6,25 @@
   <title>DHub Process Impact Analyser</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/i18n.js" defer></script>
   <script src="/static/investigation.js" defer></script>
+  <script src="/static/report-view.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
 <body>
   <header class="site-header">
     <div class="shell site-header-content">
-      <h1>DHub Process Impact Analyser</h1>
-      <nav class="site-nav" aria-label="Main navigation">
-        <a href="/" aria-current="page">Impact Analysis</a>
-        <a href="/chat">Agent Chat</a>
+      <h1 data-i18n="DHub Process Impact Analyser">DHub Process Impact Analyser</h1>
+      <nav class="site-nav" aria-label="Main navigation" data-i18n-label="Main navigation">
+        <a href="/" aria-current="page" data-i18n="Impact Analysis">Impact Analysis</a>
+        <a href="/chat" data-i18n="Agent Chat">Agent Chat</a>
+        <label class="locale-control">
+          <span class="visually-hidden" data-i18n="Language">Language</span>
+          <select class="button subtle" id="ui-locale">
+            <option value="en">English</option>
+            <option value="zh-CN">简体中文</option>
+          </select>
+        </label>
       </nav>
     </div>
   </header>
@@ -23,39 +32,42 @@
   <main class="shell workspace">
     <form id="requirement-form" class="panel request-panel" novalidate>
       <div class="heading-row">
-        <label class="section-title" for="requirement">Change Request</label>
-        <button type="button" class="button subtle" id="fill-example">Use Example</button>
+        <label class="section-title" for="requirement" data-i18n="Change Request">Change Request</label>
+        <button type="button" class="button subtle" id="fill-example" data-i18n="Use Example">Use Example</button>
       </div>
-      <textarea id="requirement" name="requirement" rows="4" placeholder="Describe the proposed change, affected channels, and expected behavior" required></textarea>
+      <textarea id="requirement" name="requirement" rows="4" placeholder="Describe the proposed change, affected channels, and expected behavior" data-i18n-placeholder="Describe the proposed change, affected channels, and expected behavior" required></textarea>
       <div class="form-footer">
-        <button class="button primary" id="submit" type="submit">Run Analysis</button>
+        <button class="button primary" id="submit" type="submit" data-i18n="Run Analysis">Run Analysis</button>
         <div class="run-meta" aria-live="polite">
           <span id="run-status" class="tag" hidden></span>
           <span id="data-mode" class="tag" hidden></span>
           <span id="run-id" class="run-id"></span>
         </div>
       </div>
-      <p id="notice" class="notice" role="status" hidden></p>
+      <div id="notice" class="notice" role="status" hidden></div>
     </form>
 
     <details id="history" class="panel history-panel">
       <summary>
-        <span class="section-title">Report History</span>
+        <span class="section-title" data-i18n="Report History">Report History</span>
         <span id="history-count" class="muted history-count"></span>
       </summary>
       <div class="history-body">
-        <p id="history-empty" class="muted empty-state" hidden>No analysis runs yet.</p>
-        <ul id="history-list" class="history-list" aria-label="Previous analysis runs"></ul>
+        <p id="history-empty" class="muted empty-state" data-i18n="No analysis runs yet." hidden>No analysis runs yet.</p>
+        <ul id="history-list" class="history-list" aria-label="Previous analysis runs" data-i18n-label="Previous analysis runs"></ul>
       </div>
     </details>
 
     <div class="poc-results">
       <section class="panel report-panel" aria-labelledby="report-title">
         <div class="panel-header">
-          <h2 id="report-title">Impact Report</h2>
+          <div class="heading-row">
+            <h2 id="report-title" data-i18n="Impact Report">Impact Report</h2>
+            <span id="report-language" class="muted report-language" hidden></span>
+          </div>
         </div>
         <div id="report" class="panel-body">
-          <p class="muted empty-state">Submit a change request to see impacts, evidence, and regression scenarios.</p>
+          <p class="muted empty-state" data-i18n="Submit a change request to see impacts, evidence, and regression scenarios.">Submit a change request to see impacts, evidence, and regression scenarios.</p>
         </div>
       </section>
 
@@ -64,17 +76,17 @@
         <section class="panel trace-panel" aria-labelledby="trace-title">
           <div class="panel-header">
             <div class="heading-row">
-              <h2 id="trace-title">Investigation Trace</h2>
+              <h2 id="trace-title" data-i18n="Investigation Trace">Investigation Trace</h2>
               <span class="muted trace-count" id="trace-count">0 tool calls</span>
             </div>
-            <div class="role-key" aria-label="Investigation roles">
-              <span class="role-main">Main Agent</span>
-              <span class="role-domain">Domain Investigator</span>
-              <span class="role-code">Code Investigator</span>
+            <div class="role-key" aria-label="Investigation roles" data-i18n-label="Investigation roles">
+              <span class="role-main" data-i18n="Main Agent">Main Agent</span>
+              <span class="role-domain" data-i18n="Domain Investigator">Domain Investigator</span>
+              <span class="role-code" data-i18n="Code Investigator">Code Investigator</span>
             </div>
           </div>
-          <div id="trace" class="panel-body trace-list" aria-label="Tool call timeline">
-            <p id="trace-empty" class="muted empty-state">Investigation steps will appear here as they run.</p>
+          <div id="trace" class="panel-body trace-list" aria-label="Tool call timeline" data-i18n-label="Tool call timeline">
+            <p id="trace-empty" class="muted empty-state" data-i18n="Investigation steps will appear here as they run.">Investigation steps will appear here as they run.</p>
           </div>
         </section>
       </div>

@@ -53,11 +53,11 @@ DHub 即 DecisionHub，已有资料描述了一套从候选 Campaign 到选定�
 | 自适应规划 | 聊天与分析可以直接答复、隐式调查或创建显式计划。调查发现可触发规划和补查，用户在运行中能看到步骤与计划版本 |
 | 资料缺失时运行 | 有可用结果时交付部分报告，明确标出资料缺失、工具超时或覆盖不足。演示语料有独立的运行标记 |
 
-**V0 的目标是开发前的只读影响分析。** 输出中的预期行为来自需求与证据推断。完整 Topic Wiki、关键词加向量的混合检索、持久化业务技术关联、Domain Knowledge Graph、跨服务依赖自动识别及 Synthetic Persona 前后对比属于后续候选。混合检索是 V1 的首个检索升级候选，由真实样例暴露的漏检决定投入优先级。
+**V0 的目标是开发前的只读影响分析。** 输出中的预期行为来自需求与证据推断。V1 复用 V0 调查流程，交付 Checklist 和中英文切换。V2 评估领域专家架构。Topic Wiki、混合检索和图覆盖优化按真实样例暴露的问题评估。持久化业务技术关联、Domain Knowledge Graph、跨服务依赖自动识别及 Synthetic Persona 前后对比留在后续候选。 [V1 报告规格](specs/v1/README.md) · [V2 领域专家架构](specs/v2/README.md)
 
 ## 本轮实现选择
 
-- **知识检索**使用带来源元数据的 Markdown、轻量目录和关键词检索。目录和少量术语别名提供导航，Investigator 通过多轮检索和原文阅读补齐证据。V1 可沿用同一工具接口增加向量检索。
+- **知识检索**使用带来源元数据的 Markdown、轻量目录和关键词检索。目录和少量术语别名提供导航，Investigator 通过多轮检索和原文阅读补齐证据。后续检索优化可沿用同一工具接口。 [检索候选](expected-tools.md#25-后续候选--hybrid-rag)
 - **分析后端**使用 Python、FastAPI、LangChain 工具和 LangGraph 状态图。聊天与影响分析共用主 Agent，LangGraph 管理派单回流和输出校验。具体模型与接入地址从运行环境配置。[LangGraph Graph API](https://docs.langchain.com/oss/python/langgraph/graph-api)
 - **前端**提供聊天和分析页面，流式更新调查步骤与计划。SQLite 保存分析结果及事件，支持本地回放。 [API、页面和 Trace](api-ui-trace.md)
 

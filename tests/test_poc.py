@@ -1,8 +1,10 @@
 import json
 import os
+import sqlite3
 import subprocess
 import time
 import unittest
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from shutil import which
@@ -108,6 +110,10 @@ class ChatGateway(HTTPServer):
         raise AssertionError("Unexpected investigator toolset")
 
     def analyze(self, messages, tools):
+        locale = json.loads(messages[1]["content"])["report_locale"]
+        summary = "网关生成的影响报告" if locale == "zh-CN" else "Gateway-generated impact report"
+        requirement_summary = "Outbound 频控变更" if locale == "zh-CN" else "Outbound frequency cap change"
+        reason = "核对了当前豁免规则" if locale == "zh-CN" else "Verified the current exemption"
         results = [json.loads(message["content"]) for message in messages if message["role"] == "tool"]
         available_ids = [row["evidence_id"] for result in results for row in result["evidence"]]
         assert available_ids == list(self.evidence_ids.values())
@@ -130,8 +136,8 @@ class ChatGateway(HTTPServer):
         self.calls.append("report")
         return self._json_message({
             "report": {
-                "requirement_summary": "Outbound 频控变更",
-                "summary": "网关生成的影响报告",
+                "requirement_summary": requirement_summary,
+                "summary": summary,
                 "current_support": {
                     "status": "change_required",
                     "evidence_ids": available_ids + ["E999"],
@@ -142,25 +148,48 @@ class ChatGateway(HTTPServer):
                     "target": "Frequency Cap",
                     "effect": "direct_change",
                     "status": "confirmed",
-                    "reason": "核对了当前豁免规则",
+                    "reason": reason,
                     "evidence_ids": available_ids,
                 }],
+                "checklist_assessment": {
+                    "modules": [
+                        {"module_id": "M05", "checks": [{
+                            "check_id": "M05-BA", "role": "BA", "status": "impacted",
+                            "conclusion": reason, "evidence_ids": available_ids + ["E999"],
+                            "impact_item_ids": ["process-1", "missing"],
+                        }, {
+                            "check_id": "M05-DEV", "role": "Dev", "status": "unknown",
+                            "investigation_span_ids": [results[0]["investigation_span_ids"][0], "not-a-span"],
+                        }]},
+                        {"module_id": "M04", "checks": [{
+                            "check_id": "M04-BA", "role": "BA", "status": "not_impacted",
+                            "conclusion": "Unsupported exclusion", "evidence_ids": ["E999"],
+                        }]},
+                    ],
+                },
             },
         })
 
     @staticmethod
     def assert_system_prompt(messages, name):
         assert messages[0]["role"] == "system"
-        files = ("common.md", "glossary.md", "main-plan.md", name) if name in {"main-chat.md", "main-report.md"} else ("common.md", "glossary.md", name)
+        files = ("common.md", "glossary.md")
+        if name in {"main-chat.md", "main-report.md"}:
+            files += ("main-plan.md", "main-writing.md")
         expected = "\n\n".join(
             (PROMPT_DIR / filename).read_text(encoding="utf-8").strip()
-            for filename in files
+            for filename in (*files, name)
         )
         actual = messages[0]["content"]
         if name == "main-report.md":
             prompt, separator, schema = actual.partition("\n\nReport JSON Schema:\n")
             assert prompt == expected and separator
-            assert "impact_items" in json.loads(schema)["properties"]
+            schema, separator, language = schema.partition("\n\nReport output language: ")
+            assert separator
+            assert {"impact_items", "checklist_assessment"} <= json.loads(schema)["properties"].keys()
+            user_data = json.loads(messages[1]["content"])
+            assert language == {"en": "English (en).", "zh-CN": "Simplified Chinese (zh-CN)."}[user_data["report_locale"]]
+            assert len(user_data["checklist_template"]) == 7
         else:
             assert actual == expected, name
 
@@ -348,9 +377,15 @@ class ModelFailureTest(unittest.TestCase):
         model = SimpleNamespace(chat=lambda *_args, **_kwargs: ChatResult({"role": "assistant", "content": "not json"}, {}))
         with patch("dhub.agents.runtime.create_client", return_value=model):
             status, report, detail = analyze(Settings(llm=config), DEMO_REQUIREMENT, lambda _: None, lambda _: None)
+            zh_status, zh_report, zh_detail = analyze(
+                Settings(llm=config), DEMO_REQUIREMENT, lambda _: None, lambda _: None, locale="zh-CN",
+            )
         self.assertEqual(status, "failed")
         self.assertIn("valid JSON object", detail)
         self.assertTrue(any("valid JSON object" in gap for gap in report["open_questions"]))
+        self.assertEqual((zh_status, zh_detail), (status, detail))
+        self.assertIn("未找到可追溯", zh_report["summary"])
+        self.assertIn("模型未生成有效报告", " ".join(zh_report["open_questions"]))
 
     def test_token_usage_is_summed_across_model_calls(self):
         usage = {"prompt_tokens": 10, "completion_tokens": 4, "total_tokens": 14}
@@ -738,8 +773,8 @@ class AgentBudgetTest(unittest.TestCase):
 
 
 class PoCTest(unittest.TestCase):
-    def run_case(self, client):
-        response = client.post("/api/runs", json={"requirement": DEMO_REQUIREMENT})
+    def run_case(self, client, **fields):
+        response = client.post("/api/runs", json={"requirement": DEMO_REQUIREMENT, **fields})
         self.assertEqual(response.status_code, 202, response.text)
         run_id = response.json()["run_id"]
         deadline = time.monotonic() + 30
@@ -782,6 +817,7 @@ class PoCTest(unittest.TestCase):
                 snapshot, events = self.run_case(client)
             self.assertEqual(snapshot["status"], "succeeded", snapshot)
             self.assertEqual(snapshot["data_mode"], "demo")
+            self.assertEqual(snapshot["locale"], "en")
             self.assertEqual(snapshot["source_snapshot"]["knowledge"]["document_count"], 2)
             self.assertEqual({repo["repo_id"] for repo in snapshot["source_snapshot"]["repositories"]},
                              {"fixture-decision", "fixture-channel"})
@@ -828,6 +864,60 @@ class PoCTest(unittest.TestCase):
                 drained = client.get(f"{base_url}/stream", params={"after_seq": events[-1]["seq"]})
                 self.assertEqual(drained.content, b"")
 
+    def test_chinese_report_locale_validation_and_replay(self):
+        with TemporaryDirectory() as directory:
+            settings = Settings(db_path=Path(directory) / "runs.sqlite3")
+            with TestClient(create_app(settings)) as client:
+                for invalid in ("fr", None):
+                    response = client.post("/api/runs", json={"requirement": DEMO_REQUIREMENT, "locale": invalid})
+                    self.assertEqual(response.status_code, 422)
+                snapshot, events = self.run_case(client, locale="zh-CN")
+                report = snapshot["report"]
+                assessment = report["checklist_assessment"]
+                self.assertEqual(snapshot["status"], "succeeded")
+                self.assertEqual(snapshot["locale"], "zh-CN")
+                self.assertEqual(snapshot["requirement"], DEMO_REQUIREMENT)
+                self.assertIn("频控", report["requirement_summary"])
+                self.assertIn("出站", report["regression_scenarios"][0]["when"])
+                self.assertEqual(assessment["schema_version"], 1)
+                self.assertEqual(len(assessment["radar"]), 4)
+                self.assertEqual(len(assessment["modules"]), 7)
+                self.assertEqual(set(assessment["sign_off"].values()), {"pending_review"})
+                modules = {row["module_id"]: row for row in assessment["modules"]}
+                self.assertEqual(modules["M04"]["reviewed_count"], 0)
+                self.assertIn("未核查", modules["M04"]["checks"][0]["conclusion"])
+                self.assertEqual(modules["M05"]["checks"][2]["regression_scenario_ids"], ["S1", "S2", "S3", "S4", "S5"])
+                self.assert_grounded_trace(report, events)
+                partial, _ = self.run_case(client, requirement="Change an unsupported offline example", locale="zh-CN")
+                self.assertEqual(partial["status"], "partial")
+                self.assertIn("离线报告", " ".join(partial["report"]["open_questions"]))
+            with TestClient(create_app(settings)) as client:
+                self.assertEqual(client.get(f"/api/runs/{snapshot['run_id']}").json(), snapshot)
+                self.assertEqual({row["locale"] for row in client.get("/api/runs").json()["runs"]}, {"zh-CN"})
+
+    def test_legacy_sqlite_report_keeps_original_format(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "runs.sqlite3"
+            legacy_report = {"summary": "Legacy report", "impact_items": [], "evidence": []}
+            with closing(sqlite3.connect(path)) as db, db:
+                db.execute("""
+                    CREATE TABLE runs (
+                        run_id TEXT PRIMARY KEY, requirement TEXT, data_mode TEXT, status TEXT, created_at TEXT,
+                        started_at TEXT, finished_at TEXT, source_snapshot TEXT, report TEXT, error TEXT
+                    )
+                """)
+                db.execute(
+                    "INSERT INTO runs VALUES ('legacy', 'Old request', 'demo', 'succeeded', '2026-11-25', "
+                    "NULL, '2026-11-25', NULL, ?, NULL)",
+                    (json.dumps(legacy_report),),
+                )
+            with TestClient(create_app(Settings(db_path=path))) as client:
+                snapshot = client.get("/api/runs/legacy").json()
+                self.assertEqual(snapshot["report"], legacy_report)
+                self.assertNotIn("locale", snapshot)
+                listed, = client.get("/api/runs").json()["runs"]
+                self.assertNotIn("locale", listed)
+
     def test_openai_chat_native_tool_calls_and_report(self):
         with TemporaryDirectory() as directory, ChatGateway() as gateway:
             thread = Thread(target=gateway.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
@@ -844,7 +934,7 @@ class PoCTest(unittest.TestCase):
                     ),
                 )
                 with patch.dict(os.environ, {"NO_PROXY": "127.0.0.1,localhost"}), TestClient(create_app(settings)) as client:
-                    snapshot, events = self.run_case(client)
+                    snapshot, events = self.run_case(client, locale="zh-CN")
                 self.assertEqual(gateway.errors, [])
                 self.assertEqual(gateway.calls, [
                     "investigate_code", "request:read_file", "result:read_file",
@@ -860,6 +950,15 @@ class PoCTest(unittest.TestCase):
         self.assertEqual(snapshot["status"], "succeeded", snapshot)
         report = snapshot["report"]
         self.assertEqual(report["summary"], "网关生成的影响报告")
+        modules = {row["module_id"]: row for row in report["checklist_assessment"]["modules"]}
+        confirmed, attempted, _ = modules["M05"]["checks"]
+        self.assertEqual(confirmed["impact_item_ids"], ["process-1"])
+        self.assertEqual(confirmed["evidence_ids"], list(gateway.evidence_ids.values()))
+        self.assertEqual(attempted["assessment_stage"], "reviewed")
+        self.assertEqual(len(attempted["investigation_span_ids"]), 1)
+        self.assertTrue(any(event["span_id"] == attempted["investigation_span_ids"][0] for event in events))
+        self.assertEqual(modules["M04"]["checks"][0]["status"], "unknown")
+        self.assertEqual(modules["M04"]["checks"][0]["assessment_stage"], "unassessed")
         self.assertEqual(report["current_support"]["evidence_ids"], list(gateway.evidence_ids.values()))
         self.assertEqual({entry["source_type"] for entry in report["evidence"]}, {"confluence", "code"})
         self.assert_grounded_trace(report, events)

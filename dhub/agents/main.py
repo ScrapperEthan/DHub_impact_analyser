@@ -8,7 +8,10 @@ from langgraph.graph import END, START, StateGraph
 from pydantic import ValidationError
 
 from ..llm import LLMError
+from ..reports.checklist import checklist_modules
+from ..reports.demo import DEMO_REQUIREMENT as DEMO_REQUIREMENT, DEMO_REQUIREMENT_ZH, demo_report
 from ..reports.impact import Report, ground_report
+from ..reports.locale import ReportLocale, report_limitations, report_text
 from ..tools.investigate_code import create_investigate_code_tool
 from ..tools.investigate_domain import create_investigate_domain_tool
 from ..tools.registry import build_toolset
@@ -22,10 +25,6 @@ from .runtime import (
     load_system_prompt,
 )
 
-DEMO_REQUIREMENT = (
-    "Mandatory outbound campaigns should no longer bypass the frequency cap, "
-    "even when Allow mandate campaign override is enabled."
-)
 REPORT_SCHEMA = as_json(Report.model_json_schema())
 MAX_REPLY_CHARS = 12_000
 MAX_PLAN_UPDATES = 50
@@ -53,17 +52,21 @@ class MainProcessImpactAnalyser:
                 return self._offline_reply(messages, span)
             return self._run_online(
                 messages[-1]["content"], messages, span,
-                load_system_prompt("main-plan.md", "main-chat.md"), self._parse_reply,
+                load_system_prompt("main-plan.md", "main-writing.md", "main-chat.md"), self._parse_reply,
             )
 
-    def analyze(self, requirement: str) -> dict:
+    def analyze(self, requirement: str, *, locale: ReportLocale = "en") -> dict:
         with self.runtime.agent_span(self.agent_id, "Analyze change request", "run") as span:
             if self.runtime.offline:
-                report = self._offline_analysis(requirement, span)
+                report = self._offline_analysis(requirement, span, locale)
             else:
-                prompt = load_system_prompt("main-plan.md", "main-report.md") + "\n\nReport JSON Schema:\n" + REPORT_SCHEMA
+                prompt = load_system_prompt("main-plan.md", "main-writing.md", "main-report.md")
+                prompt += "\n\nReport JSON Schema:\n" + REPORT_SCHEMA
+                prompt += "\n\nReport output language: " + report_text(locale, "English (en).", "Simplified Chinese (zh-CN).")
                 messages = [{"role": "user", "content": as_json({
                     "requirement": requirement,
+                    "report_locale": locale,
+                    "checklist_template": checklist_modules(locale),
                     "snapshot": self.runtime.snapshot,
                     "limitations": self.runtime.limits,
                     "source_tool_budget": MAX_RUN_TOOLS,
@@ -81,9 +84,13 @@ class MainProcessImpactAnalyser:
                     self.runtime.note(
                         f"The model did not produce a valid report. {cause} The available evidence and coverage are included."
                     )
-                    report = self.fallback(requirement)
-            report.open_questions = list(dict.fromkeys([*report.open_questions, *self.runtime.limits]))
-            return ground_report(report, self.runtime.evidence)
+                    report = self.fallback(requirement, locale)
+            limits = report_limitations(locale, self.runtime.limits)
+            report.open_questions = list(dict.fromkeys([*report.open_questions, *limits]))
+            return ground_report(
+                report, self.runtime.evidence, requirement=requirement, locale=locale,
+                investigation_spans=set(self.runtime.source_span_ids),
+            )
 
     def _run_online(
         self, requirement: str, messages: list[dict], span: str, prompt: str, parse: Callable[[str | None], Result],
@@ -307,9 +314,9 @@ class MainProcessImpactAnalyser:
         evidence = "".join(f" [{evidence_id}]" for evidence_id in result.get("evidence_ids", []))
         return f"{content}\n\nSee P5 Step 18 in the demo document DEMO-FD2 v1{evidence}."
 
-    def _offline_analysis(self, requirement: str, span: str) -> Report:
-        normalized = " ".join(requirement.casefold().split()).rstrip(".")
-        demo_case = normalized == DEMO_REQUIREMENT.casefold().rstrip(".")
+    def _offline_analysis(self, requirement: str, span: str, locale: ReportLocale) -> Report:
+        normalized = " ".join(requirement.casefold().split()).rstrip(".。")
+        demo_case = normalized in {example.casefold().rstrip(".。") for example in (DEMO_REQUIREMENT, DEMO_REQUIREMENT_ZH)}
         state: State = {"requirement": requirement, "plan": None, "demo_case": demo_case}
         domain = DomainKnowledgeInvestigator(self.runtime)
         code = CodeInvestigator(self.runtime)
@@ -360,81 +367,23 @@ class MainProcessImpactAnalyser:
                 tasks[3]["status"] = "completed"
             show_plan("The configuration, regression test, and delivery source checks have run.")
         self._finish_plan(state, span, TIME_LIMIT if self.runtime.remaining() <= 0 else "The demo did not provide enough evidence to verify this task.")
-        return self.offline_report(state)
+        if demo_case:
+            return demo_report(self.runtime.evidence, locale)
+        self.runtime.note("The offline report covers the built-in example. Connect a model gateway to analyze other requests.")
+        return self.fallback(requirement, locale)
 
-    def fallback(self, requirement: str) -> Report:
+    def fallback(self, requirement: str, locale: ReportLocale) -> Report:
+        count = len(self.runtime.evidence)
         return Report(
-            requirement_summary=requirement,
+            requirement_summary=report_text(locale, requirement, "请查看原始需求。"),
             summary=(
-                "This run gathered partial evidence. See the sources and trace for details."
-                if self.runtime.evidence else "This run found no traceable document or code evidence."
+                report_text(
+                    locale, "This run gathered partial evidence. See the sources and trace for details.",
+                    "本次运行获得了部分证据，详见资料来源和调查记录。",
+                )
+                if count else report_text(
+                    locale, "This run found no traceable document or code evidence.", "本次运行未找到可追溯的文档或源码证据。",
+                )
             ),
-            coverage=[f"Evidence records read · {len(self.runtime.evidence)}."],
-            open_questions=list(self.runtime.limits),
+            coverage=[report_text(locale, f"Evidence records read · {count}.", f"已读取证据 {count} 条。")],
         )
-
-    def offline_report(self, state: State) -> Report:
-        if not state["demo_case"]:
-            self.runtime.note("The offline report covers the built-in example. Connect a model gateway to analyze other requests.")
-            return self.fallback(state["requirement"])
-        by_page = {row.get("page_id"): key for key, row in self.runtime.evidence.items()}
-        by_path = {row.get("path"): key for key, row in self.runtime.evidence.items()}
-        fd = by_page.get("DEMO-FD2")
-        settings = by_page.get("DEMO-SETTINGS")
-        freq = by_path.get("decision/frequency.py")
-        inbound = by_path.get("decision/inbound.py")
-        outbound = by_path.get("decision/outbound.py")
-        config = by_path.get("config/global_settings.json")
-        tests = by_path.get("tests/test_frequency.py")
-        delivery = by_path.get("channel/delivery.py")
-
-        def refs(*keys):
-            return [key for key in keys if key]
-
-        def item(item_id, kind, target, effect, reason, keys, *, verified=False, related=()):
-            return {
-                "id": item_id, "kind": kind, "target": target, "effect": effect, "reason": reason,
-                "evidence_ids": keys, "related_item_ids": list(related),
-                "status": "confirmed" if verified else "potential" if keys else "unknown",
-            }
-
-        return Report.model_validate({
-            "requirement_summary": "Outbound Mandatory Campaigns must respect the Frequency Cap even when the override is enabled.",
-            "summary": "The proposed change affects P5 Step 18. Preserve Inbound behavior where both channels use the same implementation.",
-            "assumptions": ["This demo uses synthetic data and covers the Outbound Frequency Cap decision."],
-            "current_support": {
-                "status": "change_required" if fd and freq else "unknown",
-                "reason": "The demo code bypasses the cap when the override is enabled." if fd and freq else "More evidence is needed on the rule and its implementation.",
-                "evidence_ids": refs(fd, freq),
-            },
-            "impact_items": [
-                item("P5", "process", "P5 Step 18 · Frequency Cap", "direct_change",
-                     "Outbound Mandatory Campaigns above the cap would be blocked.", refs(fd, freq), verified=bool(fd and freq)),
-                item("Rule", "business_rule", "Mandatory Campaign exemption", "direct_change",
-                     "Remove the existing exemption for the Outbound channel.", refs(fd), verified=bool(fd), related=("P5",)),
-                item("Code", "code", "Shared Frequency Cap implementation and channel entry points", "verify",
-                     "Both channels call the same function. Verify that the change is isolated to Outbound.", refs(freq, inbound, outbound),
-                     related=("Rule",)),
-                item("Config", "configuration", "Allow mandate campaign override", "verify",
-                     "Verify how the override applies to each channel and confirm the separate Quiet Time configuration.",
-                     refs(settings, config, freq), related=("Rule",)),
-                item("Test", "test", "Frequency Cap regression tests", "verify",
-                     "Review existing allow assertions and cover the new Outbound rule and existing Inbound behavior.", refs(tests), related=("Code",)),
-                item("Delivery", "downstream", "Outbound candidates and delivery", "indirect_effect",
-                     "Blocking campaigns may reduce the candidate list passed to delivery.", refs(outbound, delivery), related=("P5",)),
-            ],
-            "regression_scenarios": [
-                {"name": "Outbound Mandatory above the cap with override enabled", "given": "override=on, cap exceeded",
-                 "before": "Allowed", "proposed": "Blocked", "evidence_ids": refs(fd, freq, tests)},
-                {"name": "Outbound Mandatory above the cap with override disabled", "given": "override=off, cap exceeded",
-                 "before": "Blocked", "proposed": "Blocked", "evidence_ids": refs(freq)},
-                {"name": "Outbound Mandatory within the cap", "given": "cap not exceeded",
-                 "before": "Allowed", "proposed": "Allowed", "evidence_ids": refs(freq)},
-                {"name": "Outbound Marketing above the cap", "given": "cap exceeded",
-                 "before": "Blocked", "proposed": "Blocked", "evidence_ids": refs(freq)},
-                {"name": "Inbound Mandatory above the cap with override enabled", "given": "override=on, cap exceeded",
-                 "before": "Allowed", "proposed": "Allowed", "evidence_ids": refs(inbound, freq, tests)},
-            ],
-            "coverage": ["Synthetic FD2 and settings pages, and two synthetic repositories."],
-            "open_questions": ["Verify later Feature Drops, the deployed version, and channel-specific exceptions against project sources."],
-        })

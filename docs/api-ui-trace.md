@@ -1,14 +1,16 @@
 # DHub PoC API 页面和 Trace
 
+V1 沿用现有调查和事件接口，在运行请求上增加语言选择，在新报告上生成 Checklist 扩展。 [V1 报告字段](specs/v1/README.md#报告数据契约) · [语言与历史回放](specs/v1/language.md#生成与回放契约)
+
 ## 最小运行服务
 
 FastAPI 接收需求并运行 LangGraph。单进程后台执行分析，SQLite 保存运行记录、报告、Trace 和计划版本。开发部署支持 `demo` 和 `project` 两种配置，固定到一次运行的资料快照。演示模式醒目标明使用合成资料，项目模式如实报告数据源状态。
 
 | 方法与路径 | 契约 |
 | --- | --- |
-| `POST /api/runs` | 接收 `{"requirement":"…"}`，去掉首尾空白后应有文本。创建记录后返回 `202` 和 `{run_id, status}`。空白或格式无效返回 `422` |
-| `GET /api/runs?limit=50` | 按创建时间倒序返回 `{"runs":[…]}`，每项含 `run_id`、`requirement`（前 300 字符）、`data_mode`、`status`、`created_at`、`finished_at`，不含报告和 Trace。`limit` 为 1–200 |
-| `GET /api/runs/{run_id}` | 返回 `run_id`、`status`、`data_mode`、`source_snapshot`、`report` 和可读的 `error`（如有）。报告生成前 `report` 为 `null` |
+| `POST /api/runs` | 接收 `{"requirement":"…","locale":"zh-CN"}`。省略 `locale` 时默认 `en`，其他语言值或空白需求返回 `422`。创建记录后返回 `202` 和 `{run_id, status}` |
+| `GET /api/runs?limit=50` | 按创建时间倒序返回 `{"runs":[…]}`，每项含 `run_id`、`requirement`（前 300 字符）、`data_mode`、`status`、`created_at`、`finished_at` 和已保存的 `locale`，不含报告和 Trace。`limit` 为 1–200 |
+| `GET /api/runs/{run_id}` | 返回运行记录、已保存的 `locale`、`source_snapshot`、`report` 和可读的 `error`（如有）。报告生成前 `report` 为 `null`。V0 记录可缺少 `locale` |
 | `GET /api/runs/{run_id}/events?after_seq=0` | 返回序号大于 `after_seq` 的事件，按 `seq` 递增。响应包含 `events` 和 `next_after_seq`，空列表沿用游标。可以用固定页长分批读取 |
 | `GET /api/runs/{run_id}/stream?after_seq=0` | 随运行逐条发送同一事件序列。收到终态事件后结束，可用最后处理的 `seq` 恢复读取 |
 | `POST /api/chat` | 接收 `{"message":"…","history":[{"user":"…","assistant":"…"}]}`，完成后返回 `{"reply":"…"}`。`history` 可省略 |
@@ -39,6 +41,7 @@ FastAPI 接收需求并运行 LangGraph。单进程后台执行分析，SQLite �
 | `evidence[]` | 已读取的证据引用，结构见下 |
 | `regression_scenarios[]` | 情景、触发条件、当前预期、拟议预期和依据。可关联已有测试。证据未确定的预期留空或注明假设 |
 | `coverage` 与 `open_questions[]` | 已调查资料、不完整来源和待业务方或开发者确认的问题 |
+| `checklist_assessment` | V1 的版本化 Checklist，包含需求信息、耦合雷达、分模块核查、波及面、待澄清问题、跨团队依赖和待签字项。早期历史报告可缺少此对象 |
 
 `kind` 可为 `process`、`business_rule`、`code`、`configuration`、`test`、`downstream` 或 `conflict`。`effect` 可为 `direct_change`（拟议变更直接触及）、`indirect_effect`（输入输出或依赖可能受影响）或 `verify`（需要进一步核对）。影响项的 `status` 可为 `confirmed`、`potential` 或 `unknown`。`confirmed` 表示该影响有当前资料支持，拟议行为以预期表述。`potential` 写明推断和条件，`unknown` 写清所缺证据。已确认的影响和现有能力判断须有能够打开或定位的证据。
 

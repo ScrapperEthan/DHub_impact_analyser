@@ -158,6 +158,7 @@ class AgentRuntime:
         self._search_history: dict[str, deque[dict]] = defaultdict(lambda: deque(maxlen=MAX_SEARCH_HISTORY))
         self._retrieval_coverage: dict[str, list[dict]] = defaultdict(list)
         self._tool_errors: dict[str, list[dict]] = defaultdict(list)
+        self.source_span_ids: list[str] = []
         self.tool_count = 0
         self.span_count = 0
         self._span_tasks: dict[str, str] = {}
@@ -289,6 +290,7 @@ class AgentRuntime:
         if self.tool_count == MAX_RUN_TOOLS:
             self.note(TOOL_LIMIT)
         span = self.new_span("tool")
+        self.source_span_ids.append(span)
         start = monotonic()
         meta = {
             "agent_id": agent, "tool_name": name, "span_id": span, "parent_span_id": parent,

@@ -11,6 +11,7 @@
 | Confluence 导出与快照加载 | [confluence.py](../dhub/sources/confluence.py) · [documents.py](../dhub/sources/documents.py) |
 | 单次运行的数据和工具组装 | [sources/manager.py](../dhub/sources/manager.py) |
 | 模型实现与注册 | [llm/](../dhub/llm/) · [PROVIDERS 与 create_client](../dhub/llm/__init__.py) |
+| 聊天与报告终稿表达 | `dhub/prompts/` 随应用同步。Main 从本地读取共享表达规则，再随请求发给现有网关。GitHub 用于查阅参考版本。 [提示词](../dhub/prompts/README.md#终稿表达规则) |
 | 设置与默认值 | [settings.py](../dhub/config/settings.py) · [settings.yaml](../dhub/config/settings.yaml) |
 | SQLite 和 Trace 回放 | [runs.py](../dhub/store/runs.py) · [events.py](../dhub/store/events.py) |
 
@@ -133,7 +134,7 @@ codegraph_adapter: intranet_codegraph:create_adapter
 
 1. 在当前 Python 环境运行 `python -m pip check` 和 `python -m unittest discover -s tests -v`。启动 `python -m uvicorn dhub.app:app --host 127.0.0.1 --port 8000`，确认 `/api/health` 的 `data_mode` 为 `project`、`chat_mode` 为 `online`，然后从实际调查 Trace 核对内网 provider 的工具调用。
 2. 用一个已知 Python 函数核对图的定义、已知调用方或调用链。查看本次 `source_snapshot` 中图和源码的 SHA、索引 ID、覆盖状态。用 `read_file` 核对图返回的关键调用位置。脚本和配置可用 Git 工具查证。
-3. 在桌面页面用一条真实、经业务方或开发核对的需求运行 **Run Analysis**。选择同时涉及文档规则和代码调用关系的案例，例如 Mandatory Outbound Campaign 的频控豁免。核对 Domain 读到实际页版本，Code 调用真实 CodeGraph 并读到相同提交的源码，Main 引用对应 Evidence 形成报告。若文档与代码不同，报告应说明差异并引用两侧证据。
+3. 在桌面页面用一条真实、经业务方或开发核对的需求运行 **Run Analysis**。选择同时涉及文档规则和代码调用关系的案例，例如 Mandatory Outbound Campaign 的频控豁免。核对 Domain 读到实际页版本，Code 调用真实 CodeGraph 并读到相同提交的源码，Main 引用对应 Evidence 形成报告。若文档与代码不同，报告应说明差异并引用两侧证据。用同一需求在 Chat 追问一个影响点，核对回复能否直接回答追问，以及报告与回复是否写清适用条件和证据缺口。
 4. 保存 `run_id`、页版本、Git SHA、索引 ID 和已核实的结论。服务端控制台按 `DHUB_LOG_LEVEL`（默认 `INFO`）输出知识快照、仓库固定、CodeGraph 加载和索引查询、每次 LLM 调用的耗时，网关返回 usage 时附带 Token 数，运行结束时输出总耗时、调用次数和 Token 合计。刷新页面或调用 `GET /api/runs/{run_id}` 和 `GET /api/runs/{run_id}/events?after_seq=0` 核对回放。再测一次索引不可用或 SHA 不匹配，确认 Git 调查能继续且报告显示缺口。
 
 ### 区分失败与部分完成

@@ -2,6 +2,8 @@
 
 在线聊天和影响分析共用 Main Agent 和 LangGraph 调度。两个 Investigator 各有模型上下文、只读工具白名单和 Trace 身份，工具执行与证据登记由 `AgentRuntime` 负责。 [Expected Workflow](expected-workflow.md) · [Expected Tools](expected-tools.md)
 
+以下是 V0 调查基线。V1 沿用这一编排，调整最终报告。领域专家计划在 V2 验证。 [V1 报告规格](specs/v1/README.md) · [V2 领域专家架构](specs/v2/README.md)
+
 ## 当前 V0 运行流程
 
 `analyzer` 绑定文档和仓库快照，然后由 `MainProcessImpactAnalyser` 启动在线循环。聊天用会话历史回答当前问题，影响分析按证据覆盖要求调查变更。 [运行入口](../dhub/analyzer.py) · [主 Agent](../dhub/agents/main.py)
@@ -19,6 +21,8 @@ Main 从工具结果读取最新版本。对于仍有待调查事项的终稿，
 `main` 在 `question` 中说明范围、已知发现和待核实问题，并在显式计划中附上 `task_id`。`delegate` 执行派单，每个 Investigator 都收到原始需求、当前计划（如有）、快照和两侧已有 findings。Trace 记录派单问题和适用的任务 ID。运行时将源文档或代码的读取证据绑定到对应任务，并在计划快照中发布 `evidence_ids`。 [共享规划指令](../dhub/prompts/main-plan.md)
 
 调查结果带着本次新登记的证据返回 `main`。例如，Main 可根据频控规则写出代码任务，调查 `should_allow_campaign` 的 Outbound 分支和 Inbound 调用。发现适用范围仍有缺口时，再派 Domain 核对例外。两种任务模式都可以重复派单。
+
+Main 生成聊天回复和报告时共用终稿表达规则。聊天围绕当前问题交付答案，报告在固定字段里写清影响、触发条件和待核实事项。两种模式沿用本次调查证据。 [终稿提示词](../dhub/prompts/README.md#终稿表达规则)
 
 报告终稿由 Pydantic 校验。模型有一次格式修复机会，`ground_report` 校验本次运行的证据 ID 并降级缺证结论。引用原文与结论的语义对齐仍需核对。离线 Frequency Cap 样例按脚本检查原文、代码和补充资料。
 
@@ -62,7 +66,7 @@ Main 从工具结果读取最新版本。对于仍有待调查事项的终稿，
 
 文档目录保留标题、Page ID、版本、源 URL、更新时间、更新人（如获准提供）、Ancestors、Feature Drop、章节路径、页面链接和附件元数据。Feature Drop 可由层级派生，主题和摘要可少量人工添加。解析时尽量保留标题层级、表头、接受标准与条件分支。用小节做检索单位，按需读取相邻章节、整页和可用附件。目录摘要和命中片段用于导航，报告证据定位到原文。
 
-V0 加载快照时预计算各章节的规范化正文和关键词。检索时根据完整短语、标题与查询词覆盖排序。BM25 或 FTS 与章节向量融合是 V1 候选，沿用 `search_documents` 的结果格式。 [当前打分与工具契约](expected-tools.md#22-search_documents) · [V1 检索方案](expected-tools.md#25-v1-候选--hybrid-rag)
+V0 加载快照时预计算各章节的规范化正文和关键词。检索时根据完整短语、标题与查询词覆盖排序。后续可按实际漏检评估 BM25 或 FTS 与章节向量融合，沿用 `search_documents` 的结果格式。 [当前打分与工具契约](expected-tools.md#22-search_documents) · [混合检索候选](expected-tools.md#25-后续候选--hybrid-rag)
 
 | 工具 | V0 输入及返回 |
 | --- | --- |

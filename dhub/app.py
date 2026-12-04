@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
 
 from .llm import LLMError
+from .reports.locale import ReportLocale
 from .store import TERMINAL_STATUSES, RunStore
 
 if TYPE_CHECKING:
@@ -35,6 +36,7 @@ UserText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1,
 
 class RunRequest(BaseModel):
     requirement: UserText
+    locale: ReportLocale = "en"
 
 
 class ChatTurn(BaseModel):
@@ -60,7 +62,7 @@ class ChatRequest(BaseModel):
         return messages[::-1]
 
 
-def _execute_run(settings: Settings, store: RunStore, run_id: str, requirement: str) -> None:
+def _execute_run(settings: Settings, store: RunStore, run_id: str, requirement: str, locale: ReportLocale) -> None:
     if not store.start_run(run_id):
         return
     try:
@@ -71,6 +73,7 @@ def _execute_run(settings: Settings, store: RunStore, run_id: str, requirement: 
             requirement,
             lambda event: store.append_trace(run_id, event),
             lambda snapshot: store.set_snapshot(run_id, snapshot),
+            locale=locale,
         )
         if status not in TERMINAL_STATUSES or (status != "failed" and not isinstance(report, dict)):
             raise ValueError("Invalid analyzer result")
@@ -214,9 +217,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @application.post("/api/runs", status_code=202)
     def create_run(payload: RunRequest, request: Request) -> dict:
         state = request.app.state
-        run_id = state.store.create_run(payload.requirement, state.config.data_mode)
+        run_id = state.store.create_run(payload.requirement, state.config.data_mode, payload.locale)
         try:
-            state.executor.submit(_execute_run, state.config, state.store, run_id, payload.requirement)
+            state.executor.submit(_execute_run, state.config, state.store, run_id, payload.requirement, payload.locale)
         except RuntimeError:
             message = "The analysis service is shutting down."
             state.store.finish_run(run_id, "failed", None, message, "SERVICE_STOPPING")

@@ -6,6 +6,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from uuid import uuid4
 
+from ..reports.locale import ReportLocale
 from .events import RUN_SPAN, close_open_spans, elapsed_ms, encode_json, utc_now, write_event
 
 
@@ -28,6 +29,7 @@ class RunStore:
                     created_at TEXT NOT NULL,
                     started_at TEXT,
                     finished_at TEXT,
+                    locale TEXT CHECK (locale IN ('en', 'zh-CN')),
                     source_snapshot TEXT,
                     report TEXT,
                     error TEXT
@@ -40,6 +42,10 @@ class RunStore:
                 );
                 """
             )
+        with self._transaction() as db:
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(runs)")}
+            if "locale" not in columns:
+                db.execute("ALTER TABLE runs ADD COLUMN locale TEXT CHECK (locale IN ('en', 'zh-CN'))")
 
     def _connect(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, timeout=5, isolation_level=None)
@@ -53,15 +59,15 @@ class RunStore:
             db.execute("BEGIN IMMEDIATE")
             yield db
 
-    def create_run(self, requirement: str, data_mode: str) -> str:
+    def create_run(self, requirement: str, data_mode: str, locale: ReportLocale = "en") -> str:
         run_id = uuid4().hex
         with self._transaction() as db:
             db.execute(
                 """
-                INSERT INTO runs (run_id, requirement, data_mode, status, created_at)
-                VALUES (?, ?, ?, 'queued', ?)
+                INSERT INTO runs (run_id, requirement, data_mode, locale, status, created_at)
+                VALUES (?, ?, ?, ?, 'queued', ?)
                 """,
-                (run_id, requirement, data_mode, utc_now()),
+                (run_id, requirement, data_mode, locale, utc_now()),
             )
         return run_id
 
@@ -142,6 +148,8 @@ class RunStore:
         if row is None:
             return None
         run = dict(row)
+        if run["locale"] is None:
+            del run["locale"]
         for field in ("source_snapshot", "report"):
             if run[field] is not None:
                 run[field] = json.loads(run[field])
@@ -152,12 +160,18 @@ class RunStore:
         with closing(self._connect()) as db:
             rows = db.execute(
                 """
-                SELECT run_id, requirement, data_mode, status, created_at, finished_at FROM runs
+                SELECT run_id, requirement, data_mode, locale, status, created_at, finished_at FROM runs
                 ORDER BY created_at DESC, rowid DESC LIMIT ?
                 """,
                 (limit,),
             ).fetchall()
-        return [{**dict(row), "requirement": row["requirement"][:300]} for row in rows]
+        runs = []
+        for row in rows:
+            run = {**dict(row), "requirement": row["requirement"][:300]}
+            if run["locale"] is None:
+                del run["locale"]
+            runs.append(run)
+        return runs
 
     def get_events(self, run_id: str, after_seq: int, limit: int = 100) -> list[dict] | None:
         batch = self.get_event_batch(run_id, after_seq, limit)

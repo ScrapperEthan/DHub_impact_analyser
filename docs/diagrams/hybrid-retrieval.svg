@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="560" height="453" viewBox="0 0 560 453" role="img" aria-labelledby="title desc">
-  <title id="title">V1 候选 Hybrid RAG 检索流程</title>
+  <title id="title">后续候选 Hybrid RAG 检索流程</title>
   <desc id="desc">根据查询和范围并行召回关键词和向量候选。融合并补齐父级上下文，然后读取版本化原文获得证据。</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse">

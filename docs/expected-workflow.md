@@ -166,7 +166,7 @@ Domain / Code 的每条事实应携带 evidence_ids。Graph State 或单次运�
 | Code 首查 | 查询两个合成仓库的版本，搜索共享函数，取 CodeGraph 首条关系，读取 `frequency.py`、`inbound.py`、`outbound.py` |
 | Main 更新计划 | 加入配置与已有回归断言、下游交付两个任务 |
 | Code 补查 | 按需调用 `codegraph_read_result` 取后续窗口。读取 `global_settings.json`、`test_frequency.py`、`channel/delivery.py` |
-| Main 出报告 | 更新补查任务状态。`offline_report` 将实际读取的证据 ID 绑定到演示报告，再经 `ground_report` 校验引用 |
+| Main 出报告 | 更新补查任务状态。`demo_report` 将实际读取的证据 ID 绑定到演示报告，再经 `ground_report` 校验引用 |
 
 **沿证据追踪影响。** P5 Step 18 的旧豁免条件对应共享函数 `should_allow_campaign`。Outbound 是直接变更范围，Inbound 调用用于验证共享逻辑的隔离。override 配置的适用语义与 Quiet Time 分别核实，现有断言用来定位要补的回归场景。进入 Delivery 的候选活动可能减少，这项发现用于检查下游影响。
 
@@ -178,7 +178,7 @@ Domain / Code 的每条事实应携带 evidence_ids。Graph State 或单次运�
 | Outbound Marketing，超额 | 拦截 | 拦截 |
 | Inbound Mandatory，豁免开启，超额 | 放行 | 放行 |
 
-表格只描述合成案例中 Frequency Cap 这一步的判断。演示报告在读到相应来源时将 P5 Step 18 和豁免规则标为 `confirmed`，配置、测试和下游等有证据的发现标为 `potential`。其他需求在离线模式仅做基础检索并返回覆盖说明。真实项目行为需要通过内网资料和模型联调核实。 [PoC Acceptance](poc-acceptance.md) · [offline_report](../dhub/agents/main.py)
+表格只描述合成案例中 Frequency Cap 这一步的判断。演示报告在读到相应来源时将 P5 Step 18 和豁免规则标为 `confirmed`，配置、测试和下游等有证据的发现标为 `potential`。其他需求在离线模式仅做基础检索并返回覆盖说明。真实项目行为需要通过内网资料和模型联调核实。 [PoC Acceptance](poc-acceptance.md) · [演示报告](../dhub/reports/demo.py)
 
 ## 6. Workflow 与当前实现的边界
 

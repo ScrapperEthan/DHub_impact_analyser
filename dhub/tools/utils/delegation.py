@@ -31,6 +31,7 @@ def run_investigation(
         return {"error": "task_id_required", "message": "Include the task ID from the current plan.", "plan": plan}
 
     evidence_start = len(runtime.evidence)
+    source_start = len(runtime.source_span_ids)
     try:
         finding = investigator.run(findings, span, assignment)
     finally:
@@ -48,5 +49,6 @@ def run_investigation(
             for entry in evidence
         ],
         "limitations": runtime.limits,
+        "investigation_span_ids": runtime.source_span_ids[source_start:],
         **({"task_id": task_id, "plan": plan} if plan is not None else {}),
     }

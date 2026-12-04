@@ -16,6 +16,7 @@ const empty = document.querySelector("#chat-empty");
 const feedback = document.querySelector("#chat-status");
 const sessionList = document.querySelector("#session-list");
 const sessionEmpty = document.querySelector("#session-empty");
+const activities = new Set();
 const sessions = loadSessions();
 let active = sessions.find(session => session.id === readStorage(sessionStorage, ACTIVE_KEY)) ?? newSession();
 let pending = false;
@@ -87,11 +88,6 @@ function rememberActive() {
   }
 }
 
-function formatSessionTime(value) {
-  const time = new Date(value);
-  return Number.isNaN(time.getTime()) ? "" : time.toLocaleString([], { dateStyle: "short", timeStyle: "short", hour12: false });
-}
-
 function renderSessions() {
   sessionEmpty.hidden = sessions.length > 0;
   sessionList.replaceChildren(...sessions.map(session => {
@@ -100,10 +96,10 @@ function renderSessions() {
     button.disabled = pending;
     button.title = session.title;
     button.toggleAttribute("aria-current", session === active);
-    const turns = session.turns.length === 1 ? "1 message" : `${session.turns.length} messages`;
+    const turns = countText(session.turns.length, "{count} message", "{count} messages");
     button.append(
-      element("span", "session-title", session.title || "Untitled chat"),
-      element("span", "muted session-meta", `${formatSessionTime(session.updated_at)} · ${turns}`),
+      element("span", "session-title", session.title || tr("Untitled chat")),
+      element("span", "muted session-meta", `${localDate(session.updated_at)} · ${turns}`),
     );
     button.addEventListener("click", () => openSession(session));
     const item = element("li");
@@ -116,17 +112,17 @@ function evidenceSources(message, evidence, activity) {
   const byId = new Map();
   if (!evidence?.length) return byId;
   const sources = element("details", "chat-sources");
-  sources.append(element("summary", "", evidence.length === 1 ? "1 source" : `${evidence.length} sources`));
+  sources.append(uiContent(element("summary"), () => countText(evidence.length, "{count} source", "{count} sources")));
   const list = element("div", "result-list");
   let highlighted;
   for (const entry of evidence) {
     const details = element("details", "result-item evidence-item");
-    details.append(element("summary", "", [entry.evidence_id, formatLocator(entry)].filter(Boolean).join(" · ")));
+    details.append(uiContent(element("summary"), () => [entry.evidence_id, formatLocator(entry)].filter(Boolean).join(" · ")));
     if (entry.excerpt) {
       details.append(element("pre", "", entry.excerpt + (entry.excerpt_truncated ? "\n…" : "")));
     }
     if (activity && entry.tool_span_id) {
-      const jump = element("button", "button subtle", "View Tool Call");
+      const jump = uiText(element("button", "button subtle"), "View Tool Call");
       jump.type = "button";
       jump.addEventListener("click", () => {
         activity.steps.open = true;
@@ -171,7 +167,7 @@ function linkCitations(content, openers) {
       }
       const button = element("button", "citation-link", part);
       button.type = "button";
-      button.title = "Show evidence " + part;
+      button.title = tr("Show evidence {id}", uiLocale, { id: part });
       button.addEventListener("click", open);
       fragment.append(button);
     });
@@ -185,7 +181,7 @@ function appendMessage(role, text, evidence = [], activity = null) {
     ? renderChatReply(text, updateReplyLayout)
     : element("p", "chat-text", text);
   message.append(
-    element("p", "chat-speaker", role === "user" ? "You" : "DHub Agent"),
+    uiText(element("p", "chat-speaker"), role === "user" ? "You" : "DHub Agent"),
     content,
   );
   if (role === "assistant") linkCitations(content, evidenceSources(message, evidence, activity));
@@ -201,7 +197,7 @@ function appendActivity() {
   steps.hidden = true;
   const header = element("summary");
   const count = element("span", "muted trace-count");
-  header.append(element("span", "", "Investigation Trace"), count);
+  header.append(uiText(element("span"), "Investigation Trace"), count);
   const list = element("div", "trace-list chat-trace-list");
   steps.append(header, list);
   container.append(planHost, steps);
@@ -211,11 +207,14 @@ function appendActivity() {
     steps.open = true;
     trace.focusEvidence(id);
   });
-  return { container, plan, steps, trace };
+  const activity = { container, plan, steps, trace };
+  activities.add(activity);
+  return activity;
 }
 
-function setStatus(message = "", error = false) {
-  feedback.textContent = message;
+function setStatus(message = "", error = false, detail = "") {
+  feedback.replaceChildren(uiText(element("span"), message));
+  if (detail) feedback.append(technicalDetails(detail));
   feedback.classList.toggle("error-text", error);
   feedback.hidden = !message;
 }
@@ -243,6 +242,7 @@ function updateReplyLayout(update) {
 }
 
 function renderTranscript() {
+  activities.clear();
   transcript.replaceChildren();
   for (const turn of active.turns) {
     appendMessage("user", turn.user);
@@ -327,15 +327,13 @@ form.addEventListener("submit", async event => {
     setStatus();
     if (follow) scrollToLatest();
   } catch (error) {
-    const detail = error instanceof TypeError || error instanceof SyntaxError
-      ? "Connection failed. Please try again." : (error.message || "Unable to send the message. Please try again.");
-    if (activity) {
-      activity.container.append(element("p", "chat-status error-text", detail));
-    } else {
-      userMessage.remove();
-    }
+    const detail = error.message;
+    const messageKey = error instanceof TypeError || error instanceof SyntaxError
+      ? "Connection failed. Please try again."
+      : detail === "The reply was interrupted. Please try again." ? detail : "The agent could not reply.";
+    if (!activity) userMessage.remove();
     input.value = message;
-    setStatus(detail, true);
+    setStatus(messageKey, true, detail === messageKey ? "" : detail);
   } finally {
     pending = false;
     updateControls();
@@ -369,6 +367,17 @@ document.querySelector("#chat-example").addEventListener("click", event => {
 
 renderSessions();
 renderTranscript();
+
+document.addEventListener("dhub:language", () => {
+  renderSessions();
+  for (const button of transcript.querySelectorAll(".citation-link")) {
+    button.title = tr("Show evidence {id}", uiLocale, { id: button.textContent });
+  }
+  for (const { trace, plan } of activities) {
+    trace.localize();
+    plan.localize();
+  }
+});
 
 fetch("/api/health", { cache: "no-store" })
   .then(response => response.json())

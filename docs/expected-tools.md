@@ -104,7 +104,7 @@ Main Process Impact Analyser 通过上表的三个模型工具规划和派单。
 - 调查员可按规则原名和术语搜索，必要时用术语表改写查询，如 frequency cap、mandate campaign override 或 outbound batch。
 - 同页同版本内，`section_id` 由章节起始行确定。`page_id`、`version` 和 `section_id` 一起定位原文。
 - 命中完整短语时章节路径、正文、页面标题分别加 24、16、12 分。不同查询词命中章节路径、正文、标题或关键词分别加 6、4、2、1 分。同一字段内重复出现的词按一次计分。跨页和页面内均按相关性排序。
-- V1 可在同一接口下升级到 Hybrid RAG，保留版本、过滤和原文定位能力。
+- 后续可在同一接口下评估 Hybrid RAG，保留版本、过滤和原文定位能力。
 
 **使用边界**：搜索结果是候选线索，不足以证明规则事实。高相关性不能替代 read_document。无命中不是业务规则不存在的证据。
 
@@ -152,7 +152,7 @@ Main Process Impact Analyser 通过上表的三个模型工具规划和派单。
 
 若 read_document 已返回所需 metadata，可以省略该调用。页版本号、更新时间和 Feature Drop 仅用于定位来源，不能凭这些字段推断规则已生效或已覆盖此前版本。
 
-### 2.5 V1 候选 · Hybrid RAG
+### 2.5 后续候选 · Hybrid RAG
 
 ![关键词与章节向量分别召回候选，合并并按需重排，补齐父章节或页面上下文，再调用 read_document 核实原文。](diagrams/hybrid-retrieval.svg)
 
@@ -333,11 +333,11 @@ Main Process Impact Analyser 通过上表的三个模型工具规划和派单。
 
 ## 6. Version Scope
 
-| 能力 | V0 | V1 候选 | 理想版本候选 |
-| --- | --- | --- | --- |
-| Domain tools | 上述 4 个，目录 + section 关键词检索、原文阅读 | 同一工具 API，Hybrid RAG、section embedding、检索融合、轻量 Wiki/术语导航 | 视评估增加业务关系查询及经治理的规则目录 |
-| Code tools | 上述 6 个，本地 Git 与 CodeGraph adapter；内网绑定真实 repo、复用 MDC Assistant 的 CodeGraph Tools 和底层实现，并验证索引与 commit 对齐 | 优化检索和关系覆盖 | 跨仓库/服务/配置依赖自动识别 |
-| Main | 共用多轮调度，按证据选择业务或代码调查，按需发布和修订计划 | 加强任务与发现契约、证据核查 | 持久化业务技术关联、可选模拟验证 |
+| 能力 | V0 与 V1 的工具基线 | V2 与后续候选 |
+| --- | --- | --- |
+| Domain tools | 上述 4 个，目录 + section 关键词检索、原文阅读 | 按案例验证 Topic Wiki 与 Hybrid RAG，沿用工具 API |
+| Code tools | 上述 6 个，本地 Git 与 CodeGraph adapter。内网复用 MDC Assistant 的工具和底层实现，验证索引与固定提交对齐 | 按实际资料缺口扩展组件覆盖，评估跨仓库、服务与配置依赖 |
+| Main | 共用多轮调度，按证据选择业务或代码调查，按需发布和修订计划 | V2 在共享调查上增加 Specialist 派发和核查任务关联 |
 
 Hybrid RAG 是 search_documents 的后端升级，不需要把关键词检索和向量检索拆成两个 Agent tool。配置/测试主要复用 search_code 与 read_file。暂不要求 Domain Knowledge Graph 查询工具、自动写代码工具、Synthetic Persona Simulation 工具；待真实需求与评估明确后再设计相应契约。
 
@@ -356,4 +356,4 @@ Hybrid RAG 是 search_documents 的后端升级，不需要把关键词检索和
 | 工具注册和模型输入 | [registry.py](../dhub/tools/registry.py) | 从工具函数签名和文档字符串建立 `StructuredTool` |
 | Tool calling、证据、Trace、预算 | [runtime.py](../dhub/agents/runtime.py) | `AgentRuntime.investigate`、`call_tool` |
 
-十个资料工具的本地实现或适配契约见上表。真实仓库及复用版 CodeGraph 的接入和验收属于 V0；动态联调状态见 [Current Status](current-status.md)。Hybrid RAG 保留为 V1 候选。 [交接与验收](intranet-poc-handoff.md)
+十个资料工具的本地实现或适配契约见上表。真实仓库及复用版 CodeGraph 的接入和验收属于 V0。V1 沿用这些调查工具，Hybrid RAG 根据真实案例的漏检情况另行评估。 [当前状态](current-status.md) · [交接与验收](intranet-poc-handoff.md)
