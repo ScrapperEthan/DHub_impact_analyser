@@ -175,6 +175,18 @@ textarea::placeholder { color: #59677c; }
 .checklist-heading > span { margin-right: 8px; }
 .checklist-row { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
 .checklist-role { font-size: .8rem; font-weight: 650; }
+.checklist-domain-heading { align-items: baseline; margin-bottom: 9px; }
+.checklist-domain-heading h4 { margin: 0; }
+.checklist-coverage { background: #f5f8fc; border-radius: 6px; padding: 9px 12px; margin-bottom: 8px; }
+.checklist-coverage h5 { margin: 0; font-size: .85rem; }
+.checklist-coverage > p { margin: 5px 0 0; }
+.checklist-coverage-label { font-size: .85rem; font-weight: 650; }
+.checklist-role-group, .checklist-role-empty { border-top: 1px solid var(--line); padding: 7px 0; }
+.checklist-role-group .checklist-row { margin-left: 12px; }
+.checklist-role-empty { display: flex; align-items: baseline; gap: 8px; font-size: .85rem; }
+.checklist-roles-empty { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 10px; }
+.checklist-roles-empty .checklist-role-empty { flex-wrap: wrap; gap: 2px 6px; }
+.checklist-check-id { font-size: .76rem; overflow-wrap: anywhere; }
 .report-related { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 9px; margin-top: 6px; font-size: .85rem; }
 .report-link {
   color: var(--primary);

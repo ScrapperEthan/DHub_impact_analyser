@@ -1,48 +1,115 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="560" height="390" viewBox="0 0 560 390" role="img" aria-labelledby="title desc">
-  <title id="title">在线聊天与影响分析的共同流程</title>
-  <desc id="desc">绑定快照后进入 Main。Main 按需派 Domain 或 Code 调查，接收发现并重新判断，最后校验回复或报告。</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="1091" viewBox="0 0 1180 1091" role="img" aria-labelledby="workflow-title workflow-desc">
+  <title id="workflow-title">DHub V1 在线运行流程</title>
+  <desc id="workflow-desc">分析和 Chat 共享快照与 Main 的调查循环。分析先校验英文评估，然后按语言呈现说明并写入 SQLite。Chat 交付回复和本轮证据，浏览器保存会话。</desc>
   <defs>
-    <marker id="arrow" viewBox="0 0 10 10" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse">
-      <path d="M0 0 10 5 0 10 2 5Z" fill="#526A82"/>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M1 1 9 5 1 9" fill="none" stroke="#52677e" stroke-width="1.6" stroke-linejoin="round"/>
     </marker>
+    <style>
+      text { font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; fill: #17283c; }
+      .heading { font-size: 30px; font-weight: 700; }
+      .section { font-size: 19px; font-weight: 700; fill: #274760; }
+      .label { font-size: 19px; font-weight: 700; }
+      .detail { font-size: 15px; fill: #384e64; }
+      .edge { font-size: 13px; fill: #405970; }
+      .group { fill: #fff; stroke: #c9d7e5; }
+      .box { rx: 12px; stroke-width: 1.2; }
+      .web { fill: #f5f9ff; stroke: #b0c4dd; }
+      .main { fill: #eaf2fc; stroke: #90afd3; }
+      .source { fill: #eff8f5; stroke: #a4cabe; }
+      .report { fill: #f1f5fb; stroke: #abbfd9; }
+      .link { fill: none; stroke: #52677e; stroke-width: 1.5; marker-end: url(#arrow); }
+      .dual { marker-start: url(#arrow); }
+    </style>
   </defs>
-  <style>
-    text { font-family: "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif; text-anchor: middle; fill: #152C41; }
-    .label { font-size: 23px; font-weight: 700; }
-    .detail { font-size: 16px; fill: #37536C; }
-    .terminal .label { fill: #FFFFFF; }
-    .terminal .detail { fill: #D5E7F6; }
-  </style>
-  <rect x="1" y="1" width="558" height="388" rx="19" fill="#F8FAFD" stroke="#CFDCEA" stroke-width="2"/>
+  <rect width="1180" height="1091" rx="22" fill="#f7f9fc"/>
+  <text class="heading" x="48" y="54">DHub V1 在线运行流程</text>
+  <text class="detail" x="48" y="82">分析和 Chat 共用调查，分别交付报告与回复</text>
 
-  <g fill="none" stroke="#526A82" stroke-width="2.5" marker-end="url(#arrow)">
-    <path d="M169 86V133"/>
-    <path d="M307 153H369"/>
-    <path d="M454 213V242H321Q307 242 307 228V193"/>
-    <path d="M169 213V295"/>
-  </g>
-  <text class="detail" x="338" y="143">派单</text>
-  <text class="detail" x="394" y="265">发现与证据</text>
-  <text class="detail" x="111" y="258">校验输出</text>
+  <rect class="group" x="48" y="351" width="1084" height="282" rx="18"/>
+  <rect class="group" x="48" y="682" width="706" height="373" rx="18"/>
+  <rect class="group" x="774" y="682" width="358" height="373" rx="18"/>
 
-  <g class="terminal">
-    <rect x="31" y="22" width="276" height="64" rx="13" fill="#16344D"/>
-    <text class="label" x="169" y="50">绑定资料快照</text>
-    <text class="detail" x="169" y="72">聊天请求或影响分析</text>
+  <g aria-label="请求与交付方向">
+    <path class="link" d="M300 199V221H487V239"/>
+    <path class="link" d="M880 199V221H693V239"/>
+    <path class="link" d="M590 319V351"/>
+    <path class="link dual" d="M488 442H702"/>
+    <path class="link dual" d="M488 527H702"/>
+    <text class="edge" x="595" y="430" text-anchor="middle">英文任务与 findings</text>
+    <text class="edge" x="595" y="515" text-anchor="middle">英文任务与 findings</text>
+
+    <path class="link" d="M590 633V655H400V682"/>
+    <path class="link" d="M590 633V655H953V682"/>
+    <path class="link" d="M401 808V828H224V848"/>
+    <path class="link" d="M401 808V828H568V848"/>
+    <path d="M224 939V959H401M568 939V959H401" fill="none" stroke="#52677e" stroke-width="1.5"/>
+    <path class="link" d="M401 959V977"/>
+    <path class="link" d="M953 808V848"/>
   </g>
-  <g>
-    <rect x="31" y="133" width="276" height="80" rx="13" fill="#EAF2FF" stroke="#6393CB" stroke-width="1.5"/>
-    <text class="label" x="169" y="166">Main · 规划和综合</text>
-    <text class="detail" x="169" y="191">根据问题和证据决定下一步</text>
+
+  <g aria-label="接收请求与准备资料">
+    <rect class="box web" x="48" y="115" width="504" height="84"/>
+    <text class="label" x="68" y="150">影响分析 · POST /api/runs</text>
+    <text class="detail" x="68" y="175">保存原始需求与提交语言，创建 run_id</text>
+
+    <rect class="box web" x="628" y="115" width="504" height="84"/>
+    <text class="label" x="648" y="150">Agent Chat · POST /api/chat/stream</text>
+    <text class="detail" x="648" y="175">接收当前问题和近期会话</text>
+
+    <rect class="box main" x="408" y="239" width="364" height="80"/>
+    <text class="label" x="428" y="273">analyzer 准备单次运行</text>
+    <text class="detail" x="428" y="298">固定资料快照与截止时间，创建运行时</text>
   </g>
-  <g>
-    <rect x="369" y="133" width="168" height="80" rx="13" fill="#E6F5F0" stroke="#43967E" stroke-width="1.5"/>
-    <text class="label" x="453" y="166">Domain 或 Code</text>
-    <text class="detail" x="453" y="191">按问题调查</text>
+
+  <g aria-label="共享调查">
+    <text class="section" x="74" y="386">共享调查 · 在线 LangGraph</text>
+    <rect class="box main" x="74" y="407" width="414" height="154"/>
+    <text class="label" x="94" y="442">Main Agent</text>
+    <text class="detail" x="94" y="469">分析按需先标准化为英文</text>
+    <text class="detail" x="94" y="495">main ↔ delegate · 规划、派单与补查</text>
+    <text class="detail" x="94" y="521">综合 findings，依据证据和覆盖决定何时结束</text>
+
+    <rect class="box source" x="702" y="407" width="404" height="68"/>
+    <text class="label" x="720" y="435">Domain Investigator</text>
+    <text class="detail" x="720" y="459">搜 Confluence 英文术语，读页版本与章节</text>
+
+    <rect class="box source" x="702" y="493" width="404" height="68"/>
+    <text class="label" x="720" y="521">Code Investigator</text>
+    <text class="detail" x="720" y="545">查固定 Git 提交与匹配的 CodeGraph，读源码</text>
+
+    <text class="detail" x="74" y="603">AgentRuntime 登记实际读取的证据。计划版本和工具 Trace 可随请求返回页面。</text>
   </g>
-  <g class="terminal">
-    <rect x="31" y="295" width="276" height="64" rx="13" fill="#16344D"/>
-    <text class="label" x="169" y="323">交付结果</text>
-    <text class="detail" x="169" y="345">回复或结构化影响报告</text>
+
+  <g aria-label="影响报告">
+    <text class="section" x="70" y="716">影响报告</text>
+    <rect class="box report" x="70" y="738" width="662" height="70"/>
+    <text class="label" x="88" y="767">英文 Canonical Assessment</text>
+    <text class="detail" x="88" y="791">校验 Schema、证据与 Checklist，降低缺证结论的确定性</text>
+
+    <rect class="box report" x="70" y="848" width="308" height="91"/>
+    <text class="label" x="88" y="879">English</text>
+    <text class="detail" x="88" y="905">直接使用已校验的评估</text>
+
+    <rect class="box report" x="404" y="848" width="328" height="91"/>
+    <text class="label" x="422" y="879">简体中文</text>
+    <text class="detail" x="422" y="905">无工具调用，只翻译允许的说明</text>
+    <text class="detail" x="422" y="925">失败时显示英文评估，状态为 partial</text>
+
+    <rect class="box web" x="70" y="977" width="662" height="59"/>
+    <text class="label" x="88" y="1002">SQLite</text>
+    <text class="detail" x="88" y="1024">保存英文评估、展示报告、共用证据与 Trace</text>
+  </g>
+
+  <g aria-label="对话回复">
+    <text class="section" x="796" y="716">对话回复</text>
+    <rect class="box web" x="796" y="738" width="314" height="70"/>
+    <text class="label" x="814" y="767">本轮回复与证据</text>
+    <text class="detail" x="814" y="791">按对话语言回答，引用已读原文</text>
+
+    <rect class="box web" x="796" y="848" width="314" height="91"/>
+    <text class="label" x="814" y="879">Chat 页面</text>
+    <text class="detail" x="814" y="905">从 NDJSON 接收本轮结果</text>
+    <text class="detail" x="814" y="925">浏览器保存问答和证据</text>
   </g>
 </svg>

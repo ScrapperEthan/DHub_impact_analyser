@@ -120,6 +120,9 @@ class GraphContractTest(unittest.TestCase):
             for invalid in ({"limit": True}, {"root": "elsewhere"}):
                 with self.assertRaises(ValidationError):
                     definition.invoke({"repo_id": "project", "query": "caller", **invalid})
+            with self.assertRaises(SourceError) as rejected:
+                definition.invoke({"repo_id": "project", "query": "查找 should_allow_campaign 的调用方"})
+            self.assertEqual(rejected.exception.code, "english_query_required")
             self.assertEqual(provider.calls, 0)
             with self.assertRaises(SourceError) as expired:
                 definition.invoke({"repo_id": "project", "query": "caller"})

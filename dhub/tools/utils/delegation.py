@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from .language import has_non_latin_letters
+
 if TYPE_CHECKING:
     from ...agents.code import CodeInvestigator
     from ...agents.domain import DomainKnowledgeInvestigator
@@ -19,6 +21,12 @@ def run_investigation(
     if not question:
         raise ValueError("Investigation question is empty")
     plan = findings["plan"]
+    if has_non_latin_letters(question, allow_code_references=True):
+        return {
+            "error": "english_required",
+            "message": "Write the investigation question in English using the project glossary.",
+            "plan": plan,
+        }
     assignment = {"agent": investigator.agent_id, "question": question}
     if task_id is not None:
         task = next((task for task in (plan or {}).get("tasks", []) if task["id"] == task_id), None)
@@ -32,8 +40,14 @@ def run_investigation(
 
     evidence_start = len(runtime.evidence)
     source_start = len(runtime.source_span_ids)
+    # Chat can keep its original transcript. A self-contained English assignment
+    # supplies the investigation request when the latest message is in another language.
+    investigation = (
+        {**findings, "requirement": question}
+        if has_non_latin_letters(findings["requirement"], allow_code_references=True) else findings
+    )
     try:
-        finding = investigator.run(findings, span, assignment)
+        finding = investigator.run(investigation, span, assignment)
     finally:
         if plan is not None:
             plan = publish_plan(plan)

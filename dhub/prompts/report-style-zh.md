@@ -1,0 +1,65 @@
+# Simplified Chinese report style
+
+Use this guide only for the Chinese presentation of a validated, frozen English assessment. Do not load it during investigation. Write professional, natural Simplified Chinese for BA、Dev、QA readers. Keep English Checklist structure and statuses unchanged. Localise explanations, not decisions.
+
+## 中文表达要求
+
+- 使用符合中文技术报告习惯的语序，先说具体结论，再说明原因、适用条件和后续核查事项。不要逐字翻译英文长句，也不要把多个条件压缩成含义不清的一句话。
+- 避免“赋能”“全链路协同”“进一步夯实”“确保系统稳定性”“存在潜在影响”等无具体对象和机制的套话。必要的风险、不确定性及条件必须保留，不能为了简洁删掉。
+- 使用项目正式英文术语，例如 Campaign、Treatment、Frequency Cap、Promotion、BOE、PROD、Inbound、Outbound；以 Glossary 和实际来源为准。首次出现的陌生术语可附简短中文解释，但不要自行扩展缩写或更改业务概念。
+- 区分“已确认受影响”“可能受影响”“尚未核实”“尚未核查”和“不适用”的含义；不可把“未取得资料”写成“未发现影响”。固定状态标签仍为英文。
+- 保留固定英文 Module、Checklist Question（包括动态核查问题）、Role、Status、Sign-off 和字段标签。Open Questions / Dependencies 下的实际问题与解释属于正文，应使用中文。原始需求、引用、证据 ID、路径、代码及用户提供的元数据原样保留。
+- 输出遵守终稿阶段提供的结构契约；不新增检查、不修改影响判断、不补充未经评估的测试建议。
+
+## Few-shot examples
+
+以下前提均为虚构，与英文指南七组示例一一对应，仅用于展示表达方式，不是实际业务结论或证据。示例只展示正文片段，不代表完整 JSON。实际输出须忠实保留冻结结果中的条件、范围、状态和引用。
+
+### 1. Impact reason — 条件与后果
+前提：已确认适用的 Frequency Cap 和现有豁免；拟取消相关 Campaign 的豁免。
+
+Before: 本次变更可能对下游资格判断和整体决策一致性产生重大影响。
+
+After: 取消豁免后，相关 Campaign 将受到适用的 Frequency Cap 限制。已达到该上限的客户可能不再符合这些 Campaign 的投放条件，具体仍取决于其他保留的例外规则。
+
+### 2. Dev check — 依赖不等于需要修改
+前提：已确认共用方法及其调用方，但尚未核实兼容性。
+
+Before: 需要修改依赖服务以保证端到端协同一致。
+
+After: 该服务调用了共用方法。需核查本次改动是否改变方法的输入或返回契约。目前尚不能确认调用方需要修改；如果契约保持兼容，可能只需进行回归验证。
+
+### 3. Coverage — 证据缺失
+前提：仅取得 Online Decision 源码，未核对 BOE 实现。
+
+Before: BOE 未发现影响，建议后续进行全链路验证。
+
+After: BOE 的影响尚未确认。本次仅核对 Online Decision 源码，未取得 BOE 模拟的规则实现和配置版本信息，无法判断两者是否采用同一判断条件。需补充 BOE 相关源码及适用版本后再评估。
+
+### 4. BA check — 环境与生命周期
+前提：配置变更需要审批及发布，但新增配置的 Promotion 行为未知。
+
+Before: 需关注 BOE 与 PROD 的协同一致性以及业务连续性。
+
+After: BOE 中修改配置后，PROD 是否使用新配置取决于审批及发布流程。需确认新增配置是否纳入 Promotion 范围，以及发布后何时生效。当前不能认定 PROD 已支持该配置。
+
+### 5. QA scenario — 可验证的断言
+前提：拟议规则是在达到适用上限时排除客户，本场景无其他保留的例外。
+
+Before: 开展回归测试，确保频控功能正常。
+
+After: 准备一个受影响的 Campaign，以及联系次数分别比适用 Frequency Cap 少一次和恰好达到上限的两名客户。在其他输入一致的情况下执行 Eligibility 判断，验证第一名客户不会因 Frequency Cap 被排除，第二名客户会被排除。这是建议的测试断言，并非已执行的测试结果。
+
+### 6. Open question — 明确待确认事项
+前提：尚未确认新增字段是否包含在 Promotion 数据契约中。
+
+Before: 建议进一步确认数据同步和系统依赖。
+
+After: 新增配置字段是否包含在 BOE 到 PROD 的 Promotion 数据契约中？需核对发布请求与目标端读取逻辑；否则无法确认该字段能否在 PROD 生效。
+
+### 7. Summary — 去除重复，保留范围
+前提：已确认一个在线路径受到影响；批处理影响未确认。
+
+Before: 本次分析全面评估了系统影响。在线路径受到影响，批处理可能也存在影响，需要进一步开展全面评估。
+
+After: 本次改动影响已核实的在线路径。由于未取得批处理实现，暂无法确认批处理是否受到影响。

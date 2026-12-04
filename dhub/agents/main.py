@@ -8,15 +8,17 @@ from langgraph.graph import END, START, StateGraph
 from pydantic import ValidationError
 
 from ..llm import LLMError
-from ..reports.checklist import checklist_modules
+from ..reports.checklist import INVESTIGATION_GUIDELINES
 from ..reports.demo import DEMO_REQUIREMENT as DEMO_REQUIREMENT, DEMO_REQUIREMENT_ZH, demo_report
 from ..reports.impact import Report, ground_report
-from ..reports.locale import ReportLocale, report_limitations, report_text
+from ..reports.locale import ReportLocale, chinese_limitation
+from ..reports.localization import render_assessment
 from ..tools.investigate_code import create_investigate_code_tool
 from ..tools.investigate_domain import create_investigate_domain_tool
 from ..tools.registry import build_toolset
 from ..tools.update_plan import create_update_plan_tool
 from ..tools.utils.delegation import run_investigation
+from ..tools.utils.language import has_non_english_prose, has_non_latin_letters
 from .code import CodeInvestigator
 from .domain import DomainKnowledgeInvestigator
 from .planning import OPEN_TASK_STATUSES
@@ -25,10 +27,15 @@ from .runtime import (
     load_system_prompt,
 )
 
+MAIN_PROMPTS = ("boe-prod-context.md", "main-plan.md")
 REPORT_SCHEMA = as_json(Report.model_json_schema())
 MAX_REPLY_CHARS = 12_000
 MAX_PLAN_UPDATES = 50
 DELEGATION_LIMIT = f"The run reached the limit of {MAX_DELEGATIONS} investigator assignments."
+LOCALIZATION_FAILURE = "Chinese report localization failed. The verified English assessment is available."
+VERBATIM_REPORT_FIELDS = frozenset({
+    "jira_id", "title", "change_type", "assessment_date", "participants", "requirement_quote", "target", "contract", "owner",
+})
 FREQUENCY_TERMS = ("frequency cap", "频控", "触达频次", "频次上限")
 Result = TypeVar("Result", str, Report)
 
@@ -52,45 +59,103 @@ class MainProcessImpactAnalyser:
                 return self._offline_reply(messages, span)
             return self._run_online(
                 messages[-1]["content"], messages, span,
-                load_system_prompt("main-plan.md", "main-writing.md", "main-chat.md"), self._parse_reply,
+                load_system_prompt(*MAIN_PROMPTS, "main-writing-chat.md", "main-chat.md"), self._parse_reply,
             )
 
     def analyze(self, requirement: str, *, locale: ReportLocale = "en") -> dict:
         with self.runtime.agent_span(self.agent_id, "Analyze change request", "run") as span:
-            if self.runtime.offline:
-                report = self._offline_analysis(requirement, span, locale)
+            translations: dict[str, str] = {}
+            normalized = self._normalize_requirement(requirement, span)
+            if normalized is None:
+                draft = self._fallback()
+            elif self.runtime.offline:
+                draft = self._offline_analysis(normalized, span, translations)
             else:
-                prompt = load_system_prompt("main-plan.md", "main-writing.md", "main-report.md")
-                prompt += "\n\nReport JSON Schema:\n" + REPORT_SCHEMA
-                prompt += "\n\nReport output language: " + report_text(locale, "English (en).", "Simplified Chinese (zh-CN).")
-                messages = [{"role": "user", "content": as_json({
-                    "requirement": requirement,
-                    "report_locale": locale,
-                    "checklist_template": checklist_modules(locale),
-                    "snapshot": self.runtime.snapshot,
-                    "limitations": self.runtime.limits,
-                    "source_tool_budget": MAX_RUN_TOOLS,
-                })}]
-                try:
-                    report = self._run_online(requirement, messages, span, prompt, self._parse_report)
-                except (LLMError, ValidationError) as exc:
-                    if isinstance(exc, ValidationError):
-                        cause = f"The report did not match the schema ({exc.error_count()} errors)."
-                    else:
-                        cause = str(exc)
-                    if cause != TIME_LIMIT:
-                        # A gateway or report-format failure is a failed run, not a bounded gap.
-                        self.runtime.failure = f"The model did not produce a valid report. {cause}"
-                    self.runtime.note(
-                        f"The model did not produce a valid report. {cause} The available evidence and coverage are included."
-                    )
-                    report = self.fallback(requirement, locale)
-            limits = report_limitations(locale, self.runtime.limits)
-            report.open_questions = list(dict.fromkeys([*report.open_questions, *limits]))
-            return ground_report(
-                report, self.runtime.evidence, requirement=requirement, locale=locale,
+                draft = self._assess_online(normalized, requirement, span)
+            draft.open_questions = list(dict.fromkeys([*draft.open_questions, *self.runtime.limits]))
+            canonical = ground_report(
+                draft, self.runtime.evidence, requirement=requirement,
                 investigation_spans=set(self.runtime.source_span_ids),
             )
+            canonical["normalized_requirement"] = normalized
+
+            if locale == "en":
+                return render_assessment(canonical, locale)
+            for note in self.runtime.limits:
+                if translation := chinese_limitation(note):
+                    translations[note] = translation
+            with self.runtime.agent_span(self.agent_id, "Write Chinese report", span):
+                try:
+                    return render_assessment(
+                        canonical, locale, fixed=translations,
+                        translate=None if self.runtime.offline else self._translate_explanations,
+                    )
+                except (LLMError, ValueError):
+                    self.runtime.note(LOCALIZATION_FAILURE)
+                    return render_assessment(canonical, locale, localization_failed=True)
+
+    def _normalize_requirement(self, original: str, span: str) -> str | None:
+        if not has_non_latin_letters(original):
+            return original.strip()
+        with self.runtime.agent_span(self.agent_id, "Normalize requirement", span):
+            if self.runtime.offline:
+                if " ".join(original.casefold().split()).rstrip(".。") == DEMO_REQUIREMENT_ZH.casefold().rstrip(".。"):
+                    return DEMO_REQUIREMENT
+                self.runtime.note("The offline demo could not normalize this requirement into English.")
+                return None
+            try:
+                prompt = load_system_prompt("boe-prod-context.md", "main-normalize-requirement.md")
+                reply = self.runtime.chat([
+                    {"role": "system", "content": prompt},
+                    {"role": "user", "content": as_json({"requirement": original})},
+                ])
+                result = json_object(reply.get("content"))
+                normalized = result.get("normalized_requirement")
+                if (reply.get("tool_calls") or result.keys() != {"normalized_requirement"}
+                    or not isinstance(normalized, str) or not normalized.strip()
+                    or not any(char.isascii() and char.isalpha() for char in normalized)
+                    or has_non_latin_letters(normalized, allow_code_references=True)):
+                    raise LLMError("The model did not return an English normalized requirement.")
+                return normalized.strip()
+            except LLMError:
+                self.runtime.note("The requirement could not be normalized into English. Investigation did not start.")
+                return None
+
+    def _assess_online(self, normalized: str, original: str, span: str) -> Report:
+        prompt = load_system_prompt(*MAIN_PROMPTS, "main-writing-report.md", "report-style-en.md", "main-report.md")
+        data = {
+            "requirement": normalized,
+            "investigation_guidelines": INVESTIGATION_GUIDELINES,
+            "snapshot": self.runtime.snapshot,
+            "limitations": self.runtime.limits,
+            "source_tool_budget": MAX_RUN_TOOLS,
+        }
+        if original != normalized:
+            data["original_requirement"] = original
+        messages = [{"role": "user", "content": as_json(data)}]
+        try:
+            return self._run_online(normalized, messages, span, prompt + "\n\nReport JSON Schema:\n" + REPORT_SCHEMA, self._parse_report)
+        except (LLMError, ValidationError) as exc:
+            cause = f"The report did not match the schema ({exc.error_count()} errors)." if isinstance(exc, ValidationError) else str(exc)
+            if cause != TIME_LIMIT:
+                self.runtime.failure = f"The model did not produce a valid report. {cause}"
+            self.runtime.note(
+                f"The model did not produce a valid report. {cause} The available evidence and coverage are included."
+            )
+            return self._fallback()
+
+    def _translate_explanations(self, explanations: dict[str, str]) -> dict[str, str]:
+        prompt = load_system_prompt("main-writing-report.md", "report-style-zh.md", "main-report-localize.md")
+        reply = self.runtime.chat([
+            {"role": "system", "content": prompt},
+            {"role": "user", "content": as_json({"explanations": explanations})},
+        ])
+        if reply.get("tool_calls"):
+            raise LLMError("Report localization cannot use tools.")
+        result = json_object(reply.get("content"))
+        if result.keys() != {"translations"} or not isinstance(result["translations"], dict):
+            raise LLMError("Report localization must return a translations object.")
+        return result["translations"]
 
     def _run_online(
         self, requirement: str, messages: list[dict], span: str, prompt: str, parse: Callable[[str | None], Result],
@@ -152,12 +217,13 @@ class MainProcessImpactAnalyser:
                 return {"messages": [*transcript, message]}
             try:
                 output = parse(message.get("content"))
-            except (LLMError, ValidationError):
+            except (LLMError, ValidationError) as exc:
                 if repairing:
                     raise
+                hint = str(exc) if isinstance(exc, LLMError) else "Follow the supplied schema."
                 return {"repairing": True, "messages": [*transcript,
                     {"role": "assistant", "content": message.get("content") or ""},
-                    {"role": "system", "content": "Return a complete final response in the requested format. Use the evidence already collected."},
+                    {"role": "system", "content": "Return a complete final response using the evidence already collected. " + hint},
                 ]}
             open_tasks = [
                 task["id"] for task in (findings["plan"] or {}).get("tasks", [])
@@ -286,7 +352,10 @@ class MainProcessImpactAnalyser:
 
     @staticmethod
     def _parse_report(content: str | None) -> Report:
-        return Report.model_validate(json_object(content).get("report"))
+        report = Report.model_validate(json_object(content).get("report"))
+        if has_non_english_prose(report.model_dump(), verbatim_fields=VERBATIM_REPORT_FIELDS):
+            raise LLMError("Write the canonical assessment and all generated checklist questions in English.")
+        return report
 
     def _offline_reply(self, messages: list[dict], span: str) -> str:
         question = messages[-1]["content"].casefold()
@@ -314,9 +383,9 @@ class MainProcessImpactAnalyser:
         evidence = "".join(f" [{evidence_id}]" for evidence_id in result.get("evidence_ids", []))
         return f"{content}\n\nSee P5 Step 18 in the demo document DEMO-FD2 v1{evidence}."
 
-    def _offline_analysis(self, requirement: str, span: str, locale: ReportLocale) -> Report:
+    def _offline_analysis(self, requirement: str, span: str, translations: dict[str, str]) -> Report:
         normalized = " ".join(requirement.casefold().split()).rstrip(".。")
-        demo_case = normalized in {example.casefold().rstrip(".。") for example in (DEMO_REQUIREMENT, DEMO_REQUIREMENT_ZH)}
+        demo_case = normalized == DEMO_REQUIREMENT.casefold().rstrip(".")
         state: State = {"requirement": requirement, "plan": None, "demo_case": demo_case}
         domain = DomainKnowledgeInvestigator(self.runtime)
         code = CodeInvestigator(self.runtime)
@@ -368,22 +437,17 @@ class MainProcessImpactAnalyser:
             show_plan("The configuration, regression test, and delivery source checks have run.")
         self._finish_plan(state, span, TIME_LIMIT if self.runtime.remaining() <= 0 else "The demo did not provide enough evidence to verify this task.")
         if demo_case:
-            return demo_report(self.runtime.evidence, locale)
+            return demo_report(self.runtime.evidence, translations)
         self.runtime.note("The offline report covers the built-in example. Connect a model gateway to analyze other requests.")
-        return self.fallback(requirement, locale)
+        return self._fallback()
 
-    def fallback(self, requirement: str, locale: ReportLocale) -> Report:
+    def _fallback(self) -> Report:
         count = len(self.runtime.evidence)
         return Report(
-            requirement_summary=report_text(locale, requirement, "请查看原始需求。"),
+            requirement_summary="See the original request.",
             summary=(
-                report_text(
-                    locale, "This run gathered partial evidence. See the sources and trace for details.",
-                    "本次运行获得了部分证据，详见资料来源和调查记录。",
-                )
-                if count else report_text(
-                    locale, "This run found no traceable document or code evidence.", "本次运行未找到可追溯的文档或源码证据。",
-                )
+                "This run gathered partial evidence. See the sources and trace for details."
+                if count else "This run found no traceable document or code evidence."
             ),
-            coverage=[report_text(locale, f"Evidence records read · {count}.", f"已读取证据 {count} 条。")],
+            coverage=[f"Evidence records read · {count}."],
         )

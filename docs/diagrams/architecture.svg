@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="657" viewBox="0 0 1180 657" role="img" aria-labelledby="architecture-title architecture-desc">
+  <title id="architecture-title">DHub V1 模块依赖</title>
+  <desc id="architecture-desc">桌面浏览器向 FastAPI 提交分析或聊天。应用用 SQLite 读写分析记录，通过 analyzer 建立单次运行。Agents 调用各自工具、模型适配器与报告模块，资料工具从固定的来源快照读取内容。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M1 1 9 5 1 9" fill="none" stroke="#52677e" stroke-width="1.6" stroke-linejoin="round"/>
+    </marker>
+    <style>
+      text { font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; fill: #17283c; }
+      .heading { font-size: 30px; font-weight: 700; }
+      .subhead { font-size: 16px; fill: #465d74; }
+      .label { font-size: 20px; font-weight: 700; }
+      .detail { font-size: 15px; fill: #384e64; }
+      .small { font-size: 13px; fill: #465d74; }
+      .edge { font-size: 13px; fill: #405970; }
+      .box { rx: 12px; stroke-width: 1.2; }
+      .web { fill: #f5f9ff; stroke: #b0c4dd; }
+      .run { fill: #eaf2fc; stroke: #90afd3; }
+      .source { fill: #eff8f5; stroke: #a4cabe; }
+      .support { fill: #fffdf7; stroke: #d8c69e; }
+      .report { fill: #f1f5fb; stroke: #abbfd9; }
+      .link { fill: none; stroke: #52677e; stroke-width: 1.5; marker-end: url(#arrow); }
+      .setup { stroke-dasharray: 5 4; }
+    </style>
+  </defs>
+  <rect width="1180" height="657" rx="22" fill="#f7f9fc"/>
+  <text class="heading" x="48" y="54">DHub V1 模块依赖</text>
+  <text class="subhead" x="48" y="82">从桌面请求到调查、资料与报告</text>
+
+  <g aria-label="模块之间的调用与装配">
+    <path class="link" d="M315 152H430"/>
+    <text class="edge" x="372" y="140" text-anchor="middle">请求 / 回放</text>
+    <path class="link" d="M750 152H873"/>
+    <text class="edge" x="811" y="140" text-anchor="middle">读写分析记录</text>
+    <path class="link" d="M590 193V235"/>
+    <text class="edge" x="601" y="219">分析 / 聊天</text>
+    <path class="link setup" d="M315 276H430"/>
+    <text class="edge" x="372" y="264" text-anchor="middle">Settings</text>
+    <path class="link setup" d="M750 276H873"/>
+    <text class="edge" x="811" y="264" text-anchor="middle">创建单次快照</text>
+    <path class="link" d="M590 317V367"/>
+    <text class="edge" x="601" y="347">启动 Main</text>
+    <path class="link setup" d="M1002 317V367"/>
+    <text class="edge" x="1014" y="347">绑定工具</text>
+    <path class="link" d="M430 406H315"/>
+    <text class="edge" x="372" y="394" text-anchor="middle">加载提示词</text>
+    <path class="link" d="M750 410H873"/>
+    <text class="edge" x="811" y="398" text-anchor="middle">按角色调用</text>
+    <path class="link" d="M430 443H376V560H315"/>
+    <text class="edge" x="363" y="505" text-anchor="end">模型请求</text>
+    <path class="link" d="M590 463V517"/>
+    <text class="edge" x="601" y="495">生成评估与终稿</text>
+    <path class="link" d="M1002 463V517"/>
+    <text class="edge" x="1014" y="495">读取资料</text>
+  </g>
+
+  <g>
+    <rect class="box web" x="48" y="111" width="267" height="82"/>
+    <text class="label" x="66" y="142">桌面浏览器</text>
+    <text class="detail" x="66" y="166">static/ · 分析页与聊天页</text>
+    <text class="small" x="66" y="184">浏览器保存 Chat 会话</text>
+
+    <rect class="box web" x="430" y="111" width="320" height="82"/>
+    <text class="label" x="448" y="146">FastAPI</text>
+    <text class="detail" x="448" y="171">app.py · 接收请求、排队和回放</text>
+
+    <rect class="box web" x="873" y="111" width="259" height="82"/>
+    <text class="label" x="891" y="146">SQLite</text>
+    <text class="detail" x="891" y="171">store/ · 报告、状态和事件</text>
+
+    <rect class="box support" x="48" y="235" width="267" height="82"/>
+    <text class="label" x="66" y="270">应用设置</text>
+    <text class="detail" x="66" y="295">config/ · 环境变量与站点 YAML</text>
+
+    <rect class="box run" x="430" y="235" width="320" height="82"/>
+    <text class="label" x="448" y="270">调查入口</text>
+    <text class="detail" x="448" y="295">analyzer.py · 创建 AgentRuntime</text>
+
+    <rect class="box source" x="873" y="235" width="259" height="82"/>
+    <text class="label" x="891" y="270">资料与工具组装</text>
+    <text class="detail" x="891" y="295">sources/manager.py</text>
+
+    <rect class="box support" x="48" y="367" width="267" height="96"/>
+    <text class="label" x="66" y="404">提示词</text>
+    <text class="detail" x="66" y="430">prompts/ · 角色、术语与写作规范</text>
+
+    <rect class="box run" x="430" y="367" width="320" height="96"/>
+    <text class="label" x="448" y="397">Main、Domain、Code</text>
+    <text class="detail" x="448" y="423">agents/ · 规划、派单、补查</text>
+    <text class="detail" x="448" y="446">AgentRuntime · 预算、证据与事件</text>
+
+    <rect class="box source" x="873" y="367" width="259" height="96"/>
+    <text class="label" x="891" y="404">调查工具</text>
+    <text class="detail" x="891" y="430">tools/ · 参数校验、检索、原文读取</text>
+
+    <rect class="box support" x="48" y="517" width="267" height="86"/>
+    <text class="label" x="66" y="552">模型网关</text>
+    <text class="detail" x="66" y="577">llm/ · Responses、Chat Completions</text>
+
+    <rect class="box report" x="430" y="517" width="320" height="86"/>
+    <text class="label" x="448" y="552">影响报告</text>
+    <text class="detail" x="448" y="577">reports/ · 证据校验与双语说明</text>
+
+    <rect class="box source" x="873" y="517" width="259" height="86"/>
+    <text class="label" x="891" y="545">来源快照</text>
+    <text class="detail" x="891" y="568">sources/ · Confluence Markdown</text>
+    <text class="detail" x="891" y="590">固定 Git 提交、匹配的 CodeGraph</text>
+  </g>
+
+  <path d="M49 628h26" stroke="#52677e" stroke-width="1.4"/>
+  <path d="M179 628h26" stroke="#52677e" stroke-width="1.4" stroke-dasharray="5 4"/>
+  <text class="small" x="83" y="633">模块调用</text>
+  <text class="small" x="213" y="633">配置或实例绑定</text>
+</svg>

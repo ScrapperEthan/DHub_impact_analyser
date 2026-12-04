@@ -21,16 +21,20 @@ from dhub.analyzer import DEMO_REQUIREMENT, analyze
 from dhub.app import create_app
 from dhub.config import LLMConfig, Settings
 from dhub.llm import ChatResult, LLMError, LocalResponses, OpenAIChat
+from dhub.reports.checklist import CHECKLIST_SCHEMA_VERSION
+from dhub.reports.demo import DEMO_REQUIREMENT_ZH
+from dhub.reports.localization import LANGUAGE_POLICY, render_assessment
 from dhub.sources.manager import Sources
+from dhub.store import RunStore
 
 
 PROMPT_DIR = Path(__file__).resolve().parent.parent / "dhub" / "prompts"
 MAIN_TOOLS = {"investigate_code", "investigate_domain", "update_plan"}
 ANALYSIS_TASKS = [
-    ("investigate_code", "确认共享频控函数的豁免分支。"),
-    ("investigate_domain", "核对 P5 Step 18 的豁免规则和渠道。"),
-    ("investigate_code", "检查 Inbound 对共享函数的调用。"),
-    ("investigate_domain", "补查豁免对应的配置范围。"),
+    ("investigate_code", "Confirm the exemption branch in the shared Frequency Cap function."),
+    ("investigate_domain", "Verify the exemption rule and channels for P5 Step 18."),
+    ("investigate_code", "Check the Inbound caller of the shared function."),
+    ("investigate_domain", "Verify the configuration scope of the exemption."),
 ]
 
 
@@ -40,6 +44,7 @@ class ChatGateway(HTTPServer):
         self.calls = []
         self.errors = []
         self.evidence_ids = {}
+        self.assessment_inputs = []
 
     def complete(self, path, authorization, payload):
         assert path == "/v1/chat/completions"
@@ -50,12 +55,24 @@ class ChatGateway(HTTPServer):
 
         messages = payload["messages"]
         user_data = json.loads(messages[1]["content"])
-        assert user_data["requirement"] == DEMO_REQUIREMENT
         tools = {tool["function"]["name"]: tool["function"] for tool in payload.get("tools", [])}
-        if "# Impact report" in messages[0]["content"]:
+        prompt = messages[0]["content"]
+        if "# Requirement normalization" in prompt:
+            self.assert_system_prompt(messages, "main-normalize-requirement.md")
+            assert user_data == {"requirement": DEMO_REQUIREMENT_ZH} and not tools
+            self.calls.append("normalize")
+            return self._json_message({"normalized_requirement": DEMO_REQUIREMENT})
+        if "# Report presentation — frozen canonical assessment" in prompt:
+            self.assert_system_prompt(messages, "main-report-localize.md")
+            assert user_data.keys() == {"explanations"} and not tools
+            return self.localize(user_data["explanations"])
+        assert user_data["requirement"] == DEMO_REQUIREMENT or "task" in user_data
+        if "# Impact assessment — canonical English report" in prompt:
             self.assert_system_prompt(messages, "main-report.md")
             assert user_data["source_tool_budget"] == 50
             assert user_data["snapshot"]["knowledge"]["status"] == "available"
+            if len(messages) == 2:
+                self.assessment_inputs.append(user_data)
             return self.analyze(messages, tools)
         if tools:
             assert payload["tool_choice"] == "auto"
@@ -105,15 +122,12 @@ class ChatGateway(HTTPServer):
             evidence_id, = result["evidence_ids"]
             self.evidence_ids[arguments.get("page_id") or arguments.get("path")] = evidence_id
             self.calls.append(f"result:{name}")
-            return self._json_message({"coverage": ["已读原文"], "evidence_ids": [evidence_id]})
+            return self._json_message({"coverage": ["Read the original source"], "evidence_ids": [evidence_id]})
 
         raise AssertionError("Unexpected investigator toolset")
 
     def analyze(self, messages, tools):
-        locale = json.loads(messages[1]["content"])["report_locale"]
-        summary = "网关生成的影响报告" if locale == "zh-CN" else "Gateway-generated impact report"
-        requirement_summary = "Outbound 频控变更" if locale == "zh-CN" else "Outbound frequency cap change"
-        reason = "核对了当前豁免规则" if locale == "zh-CN" else "Verified the current exemption"
+        reason = "Verified the current exemption"
         results = [json.loads(message["content"]) for message in messages if message["role"] == "tool"]
         available_ids = [row["evidence_id"] for result in results for row in result["evidence"]]
         assert available_ids == list(self.evidence_ids.values())
@@ -129,15 +143,21 @@ class ChatGateway(HTTPServer):
             }
         if messages[-1]["role"] == "tool":
             self.calls.append("report:invalid")
-            return {"role": "assistant", "content": "Incomplete format"}
+            return self._json_message({"report": {
+                "requirement_summary": "Frequency Cap change", "summary": "Investigation summary",
+                "checklist_assessment": {"modules": [{"module_id": "M05", "checks": [{
+                    "check_id": "M05-DEV-OUTBOUND", "role": "Dev", "question": "出站调用共享频控方法吗？",
+                    "scope": "Outbound eligibility", "conclusion": reason,
+                }]}]},
+            }})
 
-        assert messages[-1]["role"] == "system" and "requested format" in messages[-1]["content"]
+        assert messages[-1]["role"] == "system" and "generated checklist questions in English" in messages[-1]["content"]
         assert not tools
         self.calls.append("report")
         return self._json_message({
             "report": {
-                "requirement_summary": requirement_summary,
-                "summary": summary,
+                "requirement_summary": "Outbound frequency cap change",
+                "summary": "Gateway-generated impact report",
                 "current_support": {
                     "status": "change_required",
                     "evidence_ids": available_ids + ["E999"],
@@ -153,16 +173,29 @@ class ChatGateway(HTTPServer):
                 }],
                 "checklist_assessment": {
                     "modules": [
-                        {"module_id": "M05", "checks": [{
-                            "check_id": "M05-BA", "role": "BA", "status": "impacted",
+                        {"module_id": "M05", "coverage": {
+                            "scope": ["Outbound eligibility"], "conclusion": "Read the exemption and its callers.",
+                            "gaps": ["The deployed configuration is unavailable."],
+                            "evidence_ids": [available_ids[0], "E999"],
+                        }, "checks": [{
+                            "check_id": "M05-BA-EXEMPTION", "role": "BA", "status": "impacted",
+                            "question": "Does the cap affect Outbound Mandatory Campaigns when the override is on?",
+                            "scope": "Outbound eligibility",
                             "conclusion": reason, "evidence_ids": available_ids + ["E999"],
                             "impact_item_ids": ["process-1", "missing"],
                         }, {
-                            "check_id": "M05-DEV", "role": "Dev", "status": "unknown",
+                            "check_id": "M05-DEV-DEPLOYMENT", "role": "Dev", "status": "unknown",
+                            "question": "Which deployed override value applies to Outbound?", "scope": "Deployment settings",
+                            "conclusion": "The deployment value remains unverified.",
                             "investigation_span_ids": [results[0]["investigation_span_ids"][0], "not-a-span"],
+                        }, {
+                            "check_id": "M05-DEV-OUTBOUND", "role": "Dev", "status": "potential",
+                            "question": "Does Outbound call the shared Frequency Cap function?",
+                            "scope": "Outbound eligibility", "conclusion": reason, "evidence_ids": available_ids,
                         }]},
                         {"module_id": "M04", "checks": [{
-                            "check_id": "M04-BA", "role": "BA", "status": "not_impacted",
+                            "check_id": "M04-BA-ELIGIBILITY", "role": "BA", "status": "not_impacted",
+                            "question": "Does the exemption apply to BOE simulation eligibility?", "scope": "BOE simulation",
                             "conclusion": "Unsupported exclusion", "evidence_ids": ["E999"],
                         }]},
                     ],
@@ -170,12 +203,36 @@ class ChatGateway(HTTPServer):
             },
         })
 
+    def localize(self, explanations):
+        self.calls.append("localize")
+        translations = {
+            "Outbound frequency cap change": "Outbound 频控变更",
+            "Gateway-generated impact report": "网关生成的影响报告",
+            "Verified the current exemption": "核对了当前豁免规则",
+            "Outbound eligibility": "出站资格判断",
+            "Deployment settings": "部署环境设置",
+            "The deployment value remains unverified.": "部署环境的实际取值仍未核实。",
+            "Read the exemption and its callers.": "已核对豁免规则及其调用方。",
+            "The deployed configuration is unavailable.": "未取得实际部署配置。",
+            "BOE simulation": "BOE 模拟",
+        }
+        assert "summary" in explanations and "requirement_summary" in explanations
+        assert "checklist_assessment.modules.4.coverage.gaps.0" in explanations
+        assert not any(path.endswith((".question", ".status", ".check_id", ".role")) for path in explanations)
+        return self._json_message({"translations": {key: translations[value] for key, value in explanations.items()}})
+
     @staticmethod
     def assert_system_prompt(messages, name):
         assert messages[0]["role"] == "system"
         files = ("common.md", "glossary.md")
-        if name in {"main-chat.md", "main-report.md"}:
-            files += ("main-plan.md", "main-writing.md")
+        if name == "main-chat.md":
+            files += ("boe-prod-context.md", "main-plan.md", "main-writing-chat.md")
+        elif name == "main-report.md":
+            files += ("boe-prod-context.md", "main-plan.md", "main-writing-report.md", "report-style-en.md")
+        elif name == "main-normalize-requirement.md":
+            files += ("boe-prod-context.md",)
+        elif name == "main-report-localize.md":
+            files += ("main-writing-report.md", "report-style-zh.md")
         expected = "\n\n".join(
             (PROMPT_DIR / filename).read_text(encoding="utf-8").strip()
             for filename in (*files, name)
@@ -184,12 +241,16 @@ class ChatGateway(HTTPServer):
         if name == "main-report.md":
             prompt, separator, schema = actual.partition("\n\nReport JSON Schema:\n")
             assert prompt == expected and separator
-            schema, separator, language = schema.partition("\n\nReport output language: ")
-            assert separator
-            assert {"impact_items", "checklist_assessment"} <= json.loads(schema)["properties"].keys()
+            parsed = json.loads(schema)
+            assert {"impact_items", "checklist_assessment"} <= parsed["properties"].keys()
+            assert "coverage" in parsed["$defs"]["ModuleDraft"]["properties"]
+            assert {"check_id", "question", "scope", "conclusion"} <= set(parsed["$defs"]["Check"]["required"])
             user_data = json.loads(messages[1]["content"])
-            assert language == {"en": "English (en).", "zh-CN": "Simplified Chinese (zh-CN)."}[user_data["report_locale"]]
-            assert len(user_data["checklist_template"]) == 7
+            assert not {"report_locale", "checklist_template"} & user_data.keys()
+            guidelines = user_data["investigation_guidelines"]
+            assert len(guidelines) == 7 and sum(len(domain["guidelines"]) for domain in guidelines) == 21
+            assert guidelines[4]["title"] == "Decision Kernel"
+            assert all("checks" not in domain for domain in guidelines)
         else:
             assert actual == expected, name
 
@@ -242,9 +303,9 @@ class ConversationGateway(ChatGateway):
             return {"role": "assistant", "content": "刚才取的名字是 Cedar。"}
 
         if last["role"] == "user":
-            assert last["content"] == DEMO_REQUIREMENT
+            assert last["content"] == DEMO_REQUIREMENT_ZH
             name = "investigate_domain"
-            question = "核对 Outbound Mandatory Campaign 的 Frequency Cap 豁免规则。"
+            question = "Verify the Frequency Cap exemption rule for Outbound Mandatory Campaigns."
         else:
             assert last["role"] == "tool"
             result = json.loads(last["content"])
@@ -253,7 +314,7 @@ class ConversationGateway(ChatGateway):
                 assert source["page_id"] == "DEMO-FD2"
                 assert "both Inbound and Outbound" in source["excerpt"]
                 name = "investigate_code"
-                question = "核对已查到的 Outbound Mandatory 豁免在代码中的分支。"
+                question = "Verify the code branch for the Outbound Mandatory Campaign exemption."
             else:
                 assert last["tool_call_id"] == "investigate_code"
                 assert source["path"] == "decision/frequency.py"
@@ -323,7 +384,7 @@ class ChatTest(unittest.TestCase):
                         "history": [{"user": "我给项目取名叫 Cedar。", "assistant": first.json()["reply"]}],
                     })
                     self.assertEqual(response.json(), {"reply": "刚才取的名字是 Cedar。"})
-                    response = client.post("/api/chat", json={"message": DEMO_REQUIREMENT})
+                    response = client.post("/api/chat", json={"message": DEMO_REQUIREMENT_ZH})
                     self.assertEqual(response.status_code, 200, response.text)
                     self.assertIn("decision/frequency.py", response.json()["reply"])
                 self.assertEqual(gateway.errors, [])
@@ -334,6 +395,54 @@ class ChatTest(unittest.TestCase):
             finally:
                 gateway.shutdown()
                 thread.join()
+
+    def test_chat_retries_rejected_chinese_delegation_and_confluence_query_in_english(self):
+        def request(name, **arguments):
+            return {"role": "assistant", "content": None, "tool_calls": [tool_request(name, arguments)]}
+
+        def chat(messages, tools, *, timeout):
+            outputs = [json.loads(msg["content"]) for msg in messages if msg["role"] == "tool"]
+            if "# Conversation" in messages[0]["content"]:
+                if not outputs:
+                    message = request("investigate_domain", question="请核对频控豁免")
+                elif len(outputs) == 1:
+                    self.assertEqual(outputs[-1]["error"], "english_required")
+                    message = request("investigate_domain", question="Find the Frequency Cap exemption rule")
+                else:
+                    self.assertEqual(outputs[-1]["findings"]["coverage"], ["Found the Frequency Cap rule"])
+                    message = {"role": "assistant", "content": "找到了频控规则。"}
+            else:
+                handoff = json.loads(messages[1]["content"])
+                self.assertEqual(handoff["requirement"], "Find the Frequency Cap exemption rule")
+                if not outputs:
+                    message = request("search_documents", query="Frequency Cap 频控")
+                elif len(outputs) == 1:
+                    self.assertEqual(outputs[-1]["error"], "english_query_required")
+                    self.assertIn("English glossary terms", outputs[-1]["hint"])
+                    message = request("search_documents", query="quasarspecnotfound85291")
+                elif len(outputs) == 2:
+                    self.assertEqual(outputs[-1]["returned"], 0)
+                    message = request("search_documents", query="Mandatory Campaign Frequency Cap")
+                else:
+                    self.assertGreater(outputs[-1]["returned"], 0)
+                    if tools:
+                        message = ChatGateway._json_message({"coverage": ["找到了频控规则"]})
+                    else:
+                        self.assertIn("in English", messages[-1]["content"])
+                        message = ChatGateway._json_message({"coverage": ["Found the Frequency Cap rule"]})
+            return ChatResult(message, {})
+
+        with TemporaryDirectory() as directory:
+            settings = Settings(db_path=Path(directory) / "runs.sqlite3", llm=LLMConfig(provider="openai_chat"))
+            with patch("dhub.agents.runtime.create_client", return_value=SimpleNamespace(chat=chat)), \
+                    TestClient(create_app(settings)) as client:
+                response = client.post("/api/chat/stream", json={"message": "频控豁免怎么实现？"})
+        events = [json.loads(line) for line in response.iter_lines()]
+        searches = [event for event in events if event["type"] == "tool.finished"]
+        self.assertEqual([event["status"] for event in searches], ["failed", "succeeded", "succeeded"])
+        self.assertEqual(searches[0]["error_code"], "english_query_required")
+        self.assertEqual(searches[2]["input_summary"]["query"], "Mandatory Campaign Frequency Cap")
+        self.assertEqual(events[-1]["reply"], "找到了频控规则。")
 
 
 class ModelFailureTest(unittest.TestCase):
@@ -397,6 +506,66 @@ class ModelFailureTest(unittest.TestCase):
         self.assertEqual(status, "succeeded")
         self.assertIn("tokens input=10, output=4, total=14", logs.output[-1])
 
+    def test_chinese_localization_has_no_tools_and_cannot_change_status(self):
+        def chat(messages, tools, *, timeout):
+            prompt = messages[0]["content"]
+            outputs = [json.loads(msg["content"]) for msg in messages if msg["role"] == "tool"]
+            if "# Report presentation — frozen canonical assessment" in prompt:
+                self.assertIsNone(tools)
+                paths = json.loads(messages[1]["content"])["explanations"]
+                message = ChatGateway._json_message({"translations": {
+                    **dict.fromkeys(paths, "已核对"), "current_support.status": "supported",
+                }})
+            elif "# Domain knowledge investigation" in prompt:
+                message = (ChatGateway._json_message({"evidence_ids": ["E1"]}) if outputs else
+                           {"role": "assistant", "tool_calls": [tool_request(
+                               "read_document", {"page_id": "DEMO-FD2", "version": "1"},
+                           )]})
+            elif not outputs:
+                message = {"role": "assistant", "tool_calls": [tool_request(
+                    "investigate_domain", {"question": "Check the current Frequency Cap rule"},
+                )]}
+            else:
+                self.assertEqual(outputs[-1]["evidence"][0]["evidence_id"], "E1")
+                message = ChatGateway._json_message({"report": {
+                    "requirement_summary": "Change the Frequency Cap rule", "summary": "The current rule requires a change.",
+                    "current_support": {"status": "change_required", "evidence_ids": ["E1"]},
+                }})
+            return ChatResult(message, {})
+
+        events = []
+        with patch("dhub.agents.runtime.create_client", return_value=SimpleNamespace(chat=chat)):
+            status, report, detail = analyze(
+                Settings(llm=LLMConfig(provider="openai_chat")), DEMO_REQUIREMENT, events.append, lambda _: None, locale="zh-CN",
+            )
+        self.assertEqual((status, detail, report["localization_status"], report["explanation_locale"]), ("partial", None, "failed", "en"))
+        self.assertEqual(report["current_support"], {"status": "change_required", "evidence_ids": ["E1"], "reason": ""})
+        self.assertEqual(report["canonical_assessment"]["summary"], report["summary"])
+        evidence, = report["evidence"]
+        self.assertEqual(evidence["evidence_id"], "E1")
+        self.assertEqual([event["tool_name"] for event in events if event["type"] == "tool.started"], ["read_document"])
+
+    def test_localization_preserves_regression_thresholds_and_identifiers(self):
+        scenario = {
+            "id": "S1", "given": "Count is 2 in `apply_cap`.", "proposed": "Block under `FD2`.", "evidence_ids": ["E1"],
+        }
+        canonical = {"regression_scenarios": [scenario], "evidence": [{"evidence_id": "E1"}]}
+        translations = {
+            "regression_scenarios.0.given": "在 `apply_cap` 中计数为 2。",
+            "regression_scenarios.0.proposed": "按 `FD2` 拦截。",
+        }
+        english = render_assessment(canonical, "en")
+        chinese = render_assessment(canonical, "zh-CN", translate=lambda _: translations)
+        self.assertEqual(chinese["canonical_assessment"], english["canonical_assessment"])
+        self.assertEqual(english["regression_scenarios"], [scenario])
+        self.assertEqual(chinese["regression_scenarios"], [{
+            **scenario, "given": translations["regression_scenarios.0.given"], "proposed": translations["regression_scenarios.0.proposed"],
+        }])
+        self.assertEqual(chinese["evidence"], english["evidence"])
+        for changed in ("在 `apply_cap` 中计数为 3。", "在 `other_function` 中计数为 2。"):
+            with self.subTest(translation=changed), self.assertRaisesRegex(ValueError, "literal numbers"):
+                render_assessment(canonical, "zh-CN", translate=lambda _: {**translations, "regression_scenarios.0.given": changed})
+
 
 def tool_request(name, arguments, call_id=None):
     return {"id": call_id or name, "type": "function", "function": {"name": name, "arguments": json.dumps(arguments)}}
@@ -404,15 +573,15 @@ def tool_request(name, arguments, call_id=None):
 
 class AdaptivePlanningTest(unittest.TestCase):
     def test_both_modes_can_create_and_revise_a_plan_after_an_implicit_investigation(self):
-        domain_task = {"id": "T1", "agent": "domain", "question": "核对当前规则", "status": "completed"}
-        code_task = {"id": "T2", "agent": "code", "question": "检查共享的代码路径", "status": "in_progress"}
-        follow_up = {"id": "T3", "agent": "code", "question": "核对部署环境", "status": "pending"}
+        domain_task = {"id": "T1", "agent": "domain", "question": "Verify the current rule", "status": "completed"}
+        code_task = {"id": "T2", "agent": "code", "question": "Check the shared implementation path", "status": "in_progress"}
+        follow_up = {"id": "T3", "agent": "code", "question": "Verify the deployed environment", "status": "pending"}
         plan = {
-            "goal": "核对频控影响", "scope": {"渠道": "Outbound"}, "candidate_steps": ["P5 Step 18"],
-            "reason": "业务规则已核实，需核对共享实现。test-token", "tasks": [domain_task, code_task],
+            "goal": "Assess the Frequency Cap change", "scope": {"Channel": "Outbound"}, "candidate_steps": ["P5 Step 18"],
+            "reason": "The rule was verified. Check the shared implementation. Test fixture secret: test-token", "tasks": [domain_task, code_task],
         }
         revised = {
-            **plan, "reason": "共享路径需要结合部署环境复核。",
+            **plan, "reason": "Verify the shared path against the deployed environment.",
             "tasks": [domain_task, {**code_task, "status": "completed"}, follow_up],
         }
         checked = []
@@ -446,17 +615,17 @@ class AdaptivePlanningTest(unittest.TestCase):
             self.assertIn("at the pinned Git commit", prompt)
             index = len(results)
             if index == 0:
-                message = request_tool("investigate_domain", {"question": "确认频控业务规则"}, index)
+                message = request_tool("investigate_domain", {"question": "Verify the Frequency Cap rule"}, index)
             elif index == 1:
                 self.assertEqual(results[-1]["findings"]["evidence_ids"], ["E1"])
-                message = request_tool("update_plan", {**plan, "tasks": [domain_task, domain_task]}, index)
+                message = request_tool("update_plan", {**plan, "goal": "核对频控目标"}, index)
             elif index == 2:
                 self.assertEqual(results[-1]["error"], "invalid_arguments")
                 self.assertIsNone(results[-1]["plan"])
                 message = request_tool("update_plan", plan, index)
             elif index == 3:
                 self.assertEqual(results[-1]["plan"]["version"], 1)
-                question = {"question": "核对两个渠道的共享实现"}
+                question = {"question": "Verify the shared implementation for both channels"}
                 message = {"role": "assistant", "content": None, "tool_calls": [
                     tool_request("investigate_code", question, "missing-task"),
                     tool_request("investigate_code", {**question, "task_id": "T99"}, "unknown-task"),
@@ -485,8 +654,8 @@ class AdaptivePlanningTest(unittest.TestCase):
                     self.assertIn("Open task IDs", messages[-1]["content"])
                     checked.append(prompt)
                 message = (
-                    ChatGateway._json_message({"report": {"requirement_summary": "测试", "summary": "调查结果"}})
-                    if "# Impact report" in prompt else {"role": "assistant", "content": "调查结果"}
+                    ChatGateway._json_message({"report": {"requirement_summary": "Frequency Cap change", "summary": "Investigation results"}})
+                    if "# Impact assessment — canonical English report" in prompt else {"role": "assistant", "content": "调查结果"}
                 )
             return ChatResult(message, {})
 
@@ -710,18 +879,18 @@ class AgentBudgetTest(unittest.TestCase):
 
         def chat(messages, tools, *, timeout):
             nonlocal delegations, refused
-            if "# Impact report" in messages[0]["content"]:
+            if "# Impact assessment — canonical English report" in messages[0]["content"]:
                 if not any(tool["function"]["name"] == "investigate_domain" for tool in tools or []):
                     self.assertEqual(refused, 2)
                     self.assertEqual({tool["function"]["name"] for tool in tools}, {"update_plan"})
                     return ChatResult(ChatGateway._json_message({"report": {
-                        "requirement_summary": DEMO_REQUIREMENT, "summary": "已汇总限额内的调查范围。",
+                        "requirement_summary": DEMO_REQUIREMENT, "summary": "Summarized evidence collected within budget.",
                     }}), {})
                 delegations += 1
-                calls = [tool_request("investigate_domain", {"question": "检查文档目录"}, f"delegate-{delegations}")]
+                calls = [tool_request("investigate_domain", {"question": "Check the document catalog"}, f"delegate-{delegations}")]
             elif messages[-1]["role"] == "tool":
                 refused += sum(json.loads(message["content"]).get("error") == "budget_exhausted" for message in messages[3:])
-                return ChatResult(ChatGateway._json_message({"coverage": ["已检查目录"]}), {})
+                return ChatResult(ChatGateway._json_message({"coverage": ["Checked the catalog"]}), {})
             else:
                 calls = [tool_request("list_documents", {"limit": 1}, f"read-{index}") for index in range(4)]
             return ChatResult({"role": "assistant", "content": None, "tool_calls": calls}, {})
@@ -738,12 +907,12 @@ class AgentBudgetTest(unittest.TestCase):
     def test_run_timeout_preserves_evidence_during_a_blocked_model_call(self):
         script = iter([
             {"role": "assistant", "content": None, "tool_calls": [
-                tool_request("investigate_code", {"question": "定位频控实现"}),
+                tool_request("investigate_code", {"question": "Locate the Frequency Cap implementation"}),
             ]},
             {"role": "assistant", "content": None, "tool_calls": [
                 tool_request("read_file", {"repo_id": "fixture-decision", "path": "decision/frequency.py"}),
             ]},
-            ChatGateway._json_message({"coverage": ["已查代码"], "evidence_ids": ["E1"]}),
+            ChatGateway._json_message({"coverage": ["Checked the code"], "evidence_ids": ["E1"]}),
         ])
         blocked, release = Event(), Event()
 
@@ -755,13 +924,13 @@ class AgentBudgetTest(unittest.TestCase):
                 response = {"role": "assistant", "content": "late response"}
             return ChatResult(response, {})
 
-        settings = Settings(run_timeout=1, llm=LLMConfig(provider="openai_chat"))
+        settings = Settings(run_timeout=3, llm=LLMConfig(provider="openai_chat"))
         events = []
         try:
             with patch("dhub.agents.runtime.create_client", return_value=SimpleNamespace(chat=chat)):
                 start = time.monotonic()
                 status, report, _ = analyze(settings, DEMO_REQUIREMENT, events.append, lambda snapshot: None)
-                self.assertLess(time.monotonic() - start, 3)
+                self.assertLess(time.monotonic() - start, 5)
             self.assertTrue(blocked.is_set())
             self.assertEqual(status, "partial")
             self.assertIn(TIME_LIMIT, report["open_questions"])
@@ -871,26 +1040,58 @@ class PoCTest(unittest.TestCase):
                 for invalid in ("fr", None):
                     response = client.post("/api/runs", json={"requirement": DEMO_REQUIREMENT, "locale": invalid})
                     self.assertEqual(response.status_code, 422)
-                snapshot, events = self.run_case(client, locale="zh-CN")
+                snapshot, events = self.run_case(client, requirement=DEMO_REQUIREMENT_ZH, locale="zh-CN")
                 report = snapshot["report"]
                 assessment = report["checklist_assessment"]
                 self.assertEqual(snapshot["status"], "succeeded")
                 self.assertEqual(snapshot["locale"], "zh-CN")
-                self.assertEqual(snapshot["requirement"], DEMO_REQUIREMENT)
+                self.assertEqual(snapshot["requirement"], DEMO_REQUIREMENT_ZH)
+                self.assertEqual(report["normalized_requirement"], DEMO_REQUIREMENT)
+                self.assertEqual(report["language_policy"], LANGUAGE_POLICY)
+                self.assertEqual(report["explanation_locale"], "zh-CN")
                 self.assertIn("频控", report["requirement_summary"])
                 self.assertIn("出站", report["regression_scenarios"][0]["when"])
-                self.assertEqual(assessment["schema_version"], 1)
+                canonical = report["canonical_assessment"]
+                for en_module, zh_module in zip(canonical["checklist_assessment"]["modules"], assessment["modules"], strict=True):
+                    for field in ("module_id", "title", "status", "check_count", "reviewed_count", "assessment_stage"):
+                        self.assertEqual(en_module[field], zh_module[field])
+                    for en_check, zh_check in zip(en_module["checks"], zh_module["checks"], strict=True):
+                        self.assertEqual({**zh_check, "conclusion": en_check["conclusion"], "scope": en_check["scope"]}, en_check)
+                    en_coverage, zh_coverage = en_module["coverage"], zh_module["coverage"]
+                    for field in ("scope", "gaps"):
+                        self.assertEqual(len(zh_coverage[field]), len(en_coverage[field]))
+                    self.assertEqual({**zh_coverage, **{field: en_coverage[field] for field in ("scope", "gaps", "conclusion")}}, en_coverage)
+                for en_scenario, zh_scenario in zip(canonical["regression_scenarios"], report["regression_scenarios"], strict=True):
+                    for field in ("id", "evidence_ids", "existing_test_ids"):
+                        self.assertEqual(en_scenario[field], zh_scenario[field])
+                self.assertEqual(assessment["schema_version"], CHECKLIST_SCHEMA_VERSION)
                 self.assertEqual(len(assessment["radar"]), 4)
                 self.assertEqual(len(assessment["modules"]), 7)
                 self.assertEqual(set(assessment["sign_off"].values()), {"pending_review"})
                 modules = {row["module_id"]: row for row in assessment["modules"]}
                 self.assertEqual(modules["M04"]["reviewed_count"], 0)
-                self.assertIn("未核查", modules["M04"]["checks"][0]["conclusion"])
-                self.assertEqual(modules["M05"]["checks"][2]["regression_scenario_ids"], ["S1", "S2", "S3", "S4", "S5"])
+                self.assertEqual(modules["M04"]["checks"], [])
+                self.assertIn("没有此领域的调查记录", modules["M04"]["coverage"]["conclusion"])
+                self.assertIn("核对频控", modules["M04"]["coverage"]["gaps"][0])
+                self.assertEqual(modules["M05"]["title"], "Decision Kernel")
+                checks = modules["M05"]["checks"]
+                self.assertEqual([check["role"] for check in checks], ["BA", "BA", "Dev", "Dev", "QA", "QA"])
+                self.assertNotRegex(checks[0]["question"], "[\u3400-\u9fff]")
+                self.assertEqual(checks[-2]["regression_scenario_ids"], ["S1", "S2", "S3", "S4"])
+                self.assertEqual(checks[-1]["regression_scenario_ids"], ["S5"])
                 self.assert_grounded_trace(report, events)
                 partial, _ = self.run_case(client, requirement="Change an unsupported offline example", locale="zh-CN")
                 self.assertEqual(partial["status"], "partial")
                 self.assertIn("离线报告", " ".join(partial["report"]["open_questions"]))
+                original = "  修改批量同步逻辑\n"
+                unsupported, unsupported_events = self.run_case(client, requirement=original, locale="zh-CN")
+                self.assertEqual(unsupported["status"], "partial")
+                self.assertEqual(unsupported["requirement"], original)
+                self.assertIsNone(unsupported["report"]["normalized_requirement"])
+                self.assertIn("标准化为英文", " ".join(unsupported["report"]["open_questions"]))
+                self.assertEqual(unsupported["report"]["evidence"], [])
+                self.assertTrue(all(not module["checks"] for module in unsupported["report"]["checklist_assessment"]["modules"]))
+                self.assertFalse(any("tool_name" in event for event in unsupported_events))
             with TestClient(create_app(settings)) as client:
                 self.assertEqual(client.get(f"/api/runs/{snapshot['run_id']}").json(), snapshot)
                 self.assertEqual({row["locale"] for row in client.get("/api/runs").json()["runs"]}, {"zh-CN"})
@@ -934,15 +1135,32 @@ class PoCTest(unittest.TestCase):
                     ),
                 )
                 with patch.dict(os.environ, {"NO_PROXY": "127.0.0.1,localhost"}), TestClient(create_app(settings)) as client:
-                    snapshot, events = self.run_case(client, locale="zh-CN")
+                    snapshot, events = self.run_case(client, requirement=DEMO_REQUIREMENT_ZH, locale="zh-CN")
+                    chinese_calls = gateway.calls.copy()
+                    gateway.calls.clear()
+                    gateway.evidence_ids.clear()
+
+                    def complete_in_memory(request):
+                        message = gateway.complete(request.url.path, request.headers.get("Authorization"), json.loads(request.content))
+                        return httpx.Response(200, json={"choices": [{"message": message}]})
+
+                    model = OpenAIChat(settings.llm, transport=httpx.MockTransport(complete_in_memory))
+                    with patch("dhub.agents.runtime.create_client", return_value=model):
+                        english_snapshot, _ = self.run_case(client, requirement=DEMO_REQUIREMENT_ZH, locale="en")
                 self.assertEqual(gateway.errors, [])
-                self.assertEqual(gateway.calls, [
+                self.assertEqual(chinese_calls, [
+                    "normalize",
                     "investigate_code", "request:read_file", "result:read_file",
                     "investigate_domain", "request:read_document", "result:read_document",
                     "investigate_code", "request:read_file", "result:read_file",
                     "investigate_domain", "request:read_document", "result:read_document",
-                    "report:invalid", "report",
+                    "report:invalid", "report", "localize",
                 ])
+                self.assertEqual(gateway.calls, chinese_calls[:-1])
+                zh_input, en_input = gateway.assessment_inputs
+                self.assertEqual(zh_input, en_input)
+                self.assertEqual(zh_input["original_requirement"], DEMO_REQUIREMENT_ZH)
+                self.assertEqual(english_snapshot["report"]["explanation_locale"], "en")
             finally:
                 gateway.shutdown()
                 thread.join()
@@ -950,15 +1168,23 @@ class PoCTest(unittest.TestCase):
         self.assertEqual(snapshot["status"], "succeeded", snapshot)
         report = snapshot["report"]
         self.assertEqual(report["summary"], "网关生成的影响报告")
+        self.assertEqual(report["canonical_assessment"]["summary"], "Gateway-generated impact report")
         modules = {row["module_id"]: row for row in report["checklist_assessment"]["modules"]}
-        confirmed, attempted, _ = modules["M05"]["checks"]
+        confirmed, attempted, dynamic = modules["M05"]["checks"]
+        self.assertEqual(dynamic["question"], "Does Outbound call the shared Frequency Cap function?")
+        self.assertEqual(dynamic["conclusion"], "核对了当前豁免规则")
         self.assertEqual(confirmed["impact_item_ids"], ["process-1"])
         self.assertEqual(confirmed["evidence_ids"], list(gateway.evidence_ids.values()))
         self.assertEqual(attempted["assessment_stage"], "reviewed")
+        self.assertEqual(attempted["status"], "unknown")
+        self.assertEqual(dynamic["status"], "potential")
         self.assertEqual(len(attempted["investigation_span_ids"]), 1)
         self.assertTrue(any(event["span_id"] == attempted["investigation_span_ids"][0] for event in events))
         self.assertEqual(modules["M04"]["checks"][0]["status"], "unknown")
         self.assertEqual(modules["M04"]["checks"][0]["assessment_stage"], "unassessed")
+        self.assertEqual(modules["M05"]["status"], "impacted")
+        self.assertEqual(modules["M05"]["coverage"]["gaps"], ["未取得实际部署配置。"])
+        self.assertIn("QA", modules["M05"]["coverage"]["unreviewed_roles"])
         self.assertEqual(report["current_support"]["evidence_ids"], list(gateway.evidence_ids.values()))
         self.assertEqual({entry["source_type"] for entry in report["evidence"]}, {"confluence", "code"})
         self.assert_grounded_trace(report, events)
@@ -969,6 +1195,32 @@ class PoCTest(unittest.TestCase):
             "read_file", "read_document", "read_file", "read_document",
         ])
         self.assertNotIn("test-token", json.dumps(events))
+
+    def test_legacy_fixed_checklists_replay_from_sqlite(self):
+        with TemporaryDirectory() as directory:
+            settings = Settings(db_path=Path(directory) / "runs.sqlite3")
+            store = RunStore(settings.db_path)
+            expected = {}
+            for policy, summary, question in (
+                ({}, "旧报告", "原有固定问题"),
+                ({"language_policy": LANGUAGE_POLICY, "explanation_locale": "zh-CN"}, "英文结构的旧报告", "Saved fixed question"),
+            ):
+                report = {**policy, "summary": summary, "evidence": [], "checklist_assessment": {
+                    "schema_version": 1, "template_version": "v1-en-1" if policy else "v1-1", "modules": [{
+                        "module_id": "M05", "title": "Decision Kernel", "checks": [{
+                            "check_id": "M05-DEV", "role": "Dev", "question": question, "status": "unknown",
+                        }],
+                    }],
+                }}
+                run_id = store.create_run("Saved request", "demo", "zh-CN")
+                store.start_run(run_id)
+                store.finish_run(run_id, "succeeded", report, None)
+                expected[run_id] = report
+            with TestClient(create_app(settings)) as client:
+                for run_id, report in expected.items():
+                    self.assertEqual(client.get(f"/api/runs/{run_id}").json()["report"], report)
+                    events = client.get(f"/api/runs/{run_id}/events").json()["events"]
+                    self.assertEqual([event["type"] for event in events], ["run.started", "run.finished"])
 
 
 if __name__ == "__main__":

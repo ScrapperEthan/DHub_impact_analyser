@@ -28,7 +28,7 @@ Main Process Impact Analyser 通过上表的三个模型工具规划和派单。
 
 ### 1.1 Investigator delegation
 
-`investigate_domain(question, task_id=None)` 和 `investigate_code(question, task_id=None)` 接收有范围的具体问题。显式计划中的派单要提供当前计划里属于该 Investigator 的 `task_id`，隐式调查省略它。被派的 Agent 同时看到原始请求、当前计划（如有）、两侧已有发现和资料快照。后续派单附带同一 Investigator 在本次运行中最近 8 次搜索的查询、范围、状态和返回条数。结果将本次 findings、新登记的 evidence 及可用性限制送回 Main。
+`investigate_domain(question, task_id=None)` 和 `investigate_code(question, task_id=None)` 接收有范围的英文问题。显式计划中的派单要提供当前计划里属于该 Investigator 的 `task_id`，隐式调查省略它。被派 Agent 接收英文调查请求、当前计划（如有）、两侧发现和资料快照。Chat 的中文问题通过自足的英文派单交给调查员。后续派单附带同一 Investigator 在本次运行中最近 8 次搜索的查询、范围、状态和返回条数。结果将英文 findings、新登记的 evidence 及可用性限制送回 Main。
 
 ### 1.2 update_plan
 
@@ -85,7 +85,7 @@ Main Process Impact Analyser 通过上表的三个模型工具规划和派单。
 
 | Input | 含义 |
 | --- | --- |
-| query | 查询字符串，如 frequency cap、mandatory campaign |
+| query | 英文关键词，如 `frequency cap`、`mandatory campaign`。含中文等非拉丁字母时返回 `english_query_required`，可按 Glossary 转换成英文术语后重试 |
 | feature_drop（可选） | 限定某 FD；不限定时可跨 FD 搜索 |
 | ancestor（可选） | 限定目录层级 |
 | page_id / version（可选） | 限定页面，且可进一步限定该页的具体版本 |
@@ -196,7 +196,7 @@ Main Process Impact Analyser 通过上表的三个模型工具规划和派单。
 
 | Input | 含义 |
 | --- | --- |
-| query / queries | 单个查询或词组列表。最多提交 8 个查询，各为单行且最多 240 字符 |
+| query / queries | 单个英文词组、精确标识符或其列表。最多提交 8 个查询，各为单行且最多 240 字符 |
 | repo_ids（可选） | 指定一个或多个仓库；默认搜索全部配置仓库 |
 | path_prefix（可选） | 仓库相对路径范围 |
 | extensions（可选） | 可读文件扩展名筛选，如 py、json、yaml |
@@ -248,7 +248,7 @@ Main Process Impact Analyser 通过上表的三个模型工具规划和派单。
 | Input | 含义 |
 | --- | --- |
 | repo_id | 指定已配置仓库 |
-| query | 符号或调查目标，最多 1200 字符 |
+| query | 精确符号或英文调查目标，最多 1200 字符。查询里的非拉丁符号用反引号标出 |
 | limit（可选） | 关系窗口大小，默认 6，最多 30 条 |
 | max_chars（可选） | 文本窗口大小，默认 3500，最多 12000 字符 |
 

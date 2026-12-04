@@ -9,6 +9,7 @@ const modeTag = document.getElementById("data-mode");
 const runLabel = document.getElementById("run-id");
 const notice = document.getElementById("notice");
 const reportBody = document.getElementById("report");
+const reportTitle = document.getElementById("report-title");
 const reportLanguage = document.getElementById("report-language");
 const planHost = document.getElementById("plan");
 const traceBody = document.getElementById("trace");
@@ -112,13 +113,18 @@ function openRunEvidence(run, id) {
 
 function renderRun(run) {
   const { snapshot, status } = run;
+  const report = snapshot?.report;
+  const englishChecklist = usesEnglishChecklist(report);
+  const explanationLocale = englishChecklist ? report.explanation_locale : run.locale;
   setTag(statusTag, status, tr(run.unavailable ? "Run unavailable" : label(statuses, status)));
   setTag(modeTag, snapshot?.data_mode, tr(label(modes, snapshot?.data_mode)));
   runLabel.textContent = tr("Run") + " " + run.id;
-  reportLanguage.hidden = !Object.hasOwn(localeNames, run.locale);
-  reportLanguage.textContent = reportLanguage.hidden ? "" : tr("Report language") + " · " + localeNames[run.locale];
+  reportTitle.textContent = tr("Impact Report", englishChecklist ? "en" : uiLocale);
+  reportTitle.lang = englishChecklist ? "en" : uiLocale;
+  reportLanguage.hidden = !Object.hasOwn(localeNames, explanationLocale);
+  reportLanguage.textContent = reportLanguage.hidden ? "" : tr("Report language") + " · " + localeNames[explanationLocale];
 
-  if (!snapshot?.report) {
+  if (!report) {
     const message = run.unavailable ? "Analysis run not found."
       : !snapshot ? "Loading the analysis run."
         : terminal.has(status) ? "This run has no report."
@@ -128,11 +134,12 @@ function renderRun(run) {
     return;
   }
 
-  const locale = run.locale || uiLocale;
-  const signature = JSON.stringify([locale, snapshot.report, snapshot.source_snapshot]);
+  const locale = englishChecklist ? "en" : (run.locale || uiLocale);
+  const noticeLocale = report.localization_status === "failed" ? uiLocale : null;
+  const signature = JSON.stringify([locale, noticeLocale, report, snapshot.source_snapshot]);
   if (signature === run.reportSignature) return;
   run.reportSignature = signature;
-  const { content, entries } = createReportView(snapshot.report, snapshot.source_snapshot, snapshot.requirement, locale, {
+  const { content, entries } = createReportView(report, snapshot.source_snapshot, snapshot.requirement, locale, {
     openEvidence: id => openRunEvidence(run, id),
     viewTool: span => setNotice(run.trace.highlightSpan(span, true) ? "" : "The corresponding tool call is still loading."),
   });
@@ -246,8 +253,8 @@ document.getElementById("fill-example").addEventListener("click", () => {
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const text = requirement.value.trim();
-  if (!text) {
+  const text = requirement.value;
+  if (!text.trim()) {
     setNotice("Enter a change request.");
     requirement.focus();
     return;

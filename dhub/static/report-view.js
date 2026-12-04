@@ -18,6 +18,10 @@ const coverageLabels = {
 };
 const coverageStatuses = { ...statuses, available: "Available", unavailable: "Unavailable", stale: "Stale" };
 
+function usesEnglishChecklist(report) {
+  return report?.language_policy === "english-checklist-v1";
+}
+
 function evidenceUrl(value) {
   if (typeof value !== "string") return null;
   try {
@@ -28,7 +32,7 @@ function evidenceUrl(value) {
   }
 }
 
-function reportList(value, locale) {
+function reportList(value, locale, itemLocale = locale) {
   const list = element("ul", "bullet-list");
   const entries = Array.isArray(value) ? value.map(item => ["", item]) : Object.entries(value ?? {});
   for (const [key, item] of entries) {
@@ -41,6 +45,7 @@ function reportList(value, locale) {
       const display = item === true ? tr("Yes", locale) : item === false ? tr("No", locale) : (item ?? tr("Unknown", locale));
       const text = key === "status" || key === "codegraph_status" ? tr(label(coverageStatuses, display), locale) : display;
       row.textContent = name ? name + " · " + text : text;
+      if (!key && itemLocale !== locale) row.lang = itemLocale;
     }
     list.append(row);
   }
@@ -65,8 +70,15 @@ function focusReportItem(node) {
 function createReportView(report, sourceSnapshot, rawRequirement, locale, { openEvidence, viewTool }) {
   const content = document.createDocumentFragment();
   const entries = new Map();
-  const assessment = report.checklist_assessment?.schema_version === 1 ? report.checklist_assessment : null;
+  const assessment = [1, 2].includes(report.checklist_assessment?.schema_version) ? report.checklist_assessment : null;
+  const dynamicChecklist = assessment?.schema_version === 2;
   const text = key => tr(key, locale);
+  const explanationLocale = usesEnglishChecklist(report) ? report.explanation_locale : locale;
+  const prose = (type, className, value) => {
+    const node = element(type, className, value);
+    if (explanationLocale !== locale) node.lang = explanationLocale;
+    return node;
+  };
   const linkEvidence = (parent, ids) => evidenceLinks(
     parent, ids?.filter(id => entries.has(id)), openEvidence, locale,
   );
@@ -76,8 +88,11 @@ function createReportView(report, sourceSnapshot, rawRequirement, locale, { open
     parent.append(group);
     return group;
   };
-  const field = (parent, title, value) => {
-    if (value) parent.append(element("p", "text-block", text(title) + " · " + value));
+  const field = (parent, title, value, isExplanation = false) => {
+    if (!value) return;
+    const line = element("p", "text-block", text(title) + " · ");
+    line.append(isExplanation ? prose("span", "", value) : document.createTextNode(value));
+    parent.append(line);
   };
   const checklistTag = (status, reviewed) => tag(
     status === "unknown" && !reviewed ? "not_checked" : status, checklistStatuses, locale,
@@ -114,7 +129,7 @@ function createReportView(report, sourceSnapshot, rawRequirement, locale, { open
     if (impact.effect) tags.append(tag(impact.effect, impactEffects, locale));
     if (impact.status) tags.append(tag(impact.status, statuses, locale));
     if (tags.childElementCount) card.append(tags);
-    if (impact.reason) card.append(element("p", "text-block", impact.reason));
+    if (impact.reason) card.append(prose("p", "text-block", impact.reason));
     linkEvidence(card, impact.evidence_ids);
     impacts.set(impact.id, { title, card });
   }
@@ -139,26 +154,119 @@ function createReportView(report, sourceSnapshot, rawRequirement, locale, { open
     const card = element("article", "result-item");
     card.tabIndex = -1;
     const title = scenario.name || text("Regression scenario");
-    card.append(element("p", "result-title", title));
-    field(card, "Conditions", scenario.given);
-    field(card, "Action", scenario.when);
-    field(card, "Current behavior", scenario.before);
-    field(card, "Proposed behavior", scenario.proposed);
+    card.append(scenario.name ? prose("p", "result-title", title) : element("p", "result-title", title));
+    field(card, "Conditions", scenario.given, true);
+    field(card, "Action", scenario.when, true);
+    field(card, "Current behavior", scenario.before, true);
+    field(card, "Proposed behavior", scenario.proposed, true);
     related(card, "Existing tests", scenario.existing_test_ids, impacts);
     linkEvidence(card, scenario.evidence_ids);
     scenarios.set(scenario.id || index, { title, card });
   }
 
-  if (report.summary) content.append(element("p", "lead", report.summary));
+  function reviewSources(parent, review) {
+    linkEvidence(parent, review.evidence_ids);
+    if (!dynamicChecklist && review.evidence_ids?.length) return;
+    const linkedSpans = new Set(review.evidence_ids?.map(id => entries.get(id)?.evidence.tool_span_id));
+    const spans = review.investigation_span_ids?.filter(id => !linkedSpans.has(id));
+    if (!spans?.length) return;
+    const actions = element("div", "evidence-actions");
+    for (const span of spans) {
+      actions.append(reportButton(text("View Tool Call"), () => viewTool(span)));
+    }
+    parent.append(actions);
+  }
+
+  function checklistRow(check) {
+    const row = element("article", "checklist-row");
+    const labels = element("div", "inline-tags");
+    labels.append(
+      dynamicChecklist
+        ? element("span", "muted checklist-check-id", check.check_id)
+        : element("span", "checklist-role", check.role),
+      checklistTag(check.status, check.assessment_stage === "reviewed"),
+    );
+    row.append(labels, element("p", "result-title", check.question), prose("p", "text-block", check.conclusion));
+    field(row, "Scope", check.scope, true);
+    if (check.requirement_quote) row.append(element("blockquote", "text-block", check.requirement_quote));
+    related(row, "Related impacts", check.impact_item_ids, impacts);
+    related(row, "Regressions", check.regression_scenario_ids, scenarios);
+    reviewSources(row, check);
+    return row;
+  }
+
+  const checkedCount = (done, total) => {
+    if (!dynamicChecklist) return tr("{done}/{total} checked", locale, { done, total });
+    const items = total === 1 ? "1 item" : `${total} items`;
+    return done ? `${items} · ${done} reviewed` : items;
+  };
+
+  function dynamicDomain(module) {
+    const domain = element("article", "result-item checklist-domain");
+    domain.tabIndex = -1;
+    domain.dataset.moduleId = module.module_id;
+    const heading = element("header", "inline-tags checklist-domain-heading");
+    heading.append(
+      element("h4", "result-title", module.title),
+      checklistTag(module.status, module.assessment_stage === "reviewed"),
+      element("span", "muted", checkedCount(module.reviewed_count, module.check_count)),
+    );
+    domain.append(heading);
+
+    const coverage = module.coverage;
+    const panel = element("section", "checklist-coverage");
+    const coverageHeading = element("div", "inline-tags");
+    coverageHeading.append(element("h5", "", text("Investigation Coverage")));
+    if (coverage.status !== module.status || coverage.assessment_stage !== module.assessment_stage) {
+      coverageHeading.append(checklistTag(coverage.status, coverage.assessment_stage === "reviewed"));
+    }
+    panel.append(coverageHeading, prose("p", "text-block", coverage.conclusion));
+    for (const [title, lines] of [["Scope", coverage.scope], ["Coverage gaps", coverage.gaps]]) {
+      if (lines?.length) {
+        panel.append(element("p", "checklist-coverage-label", text(title)), reportList(lines, locale, explanationLocale));
+      }
+    }
+    if (coverage.assessment_stage === "reviewed") {
+      field(panel, "Roles without recorded investigation", coverage.unreviewed_roles?.join(", "));
+    }
+    if (coverage.requirement_quote) panel.append(element("blockquote", "text-block", coverage.requirement_quote));
+    reviewSources(panel, coverage);
+    domain.append(panel);
+
+    const groups = element("div", module.checks.length ? "checklist-roles" : "checklist-roles checklist-roles-empty");
+    for (const role of ["BA", "Dev", "QA"]) {
+      const checks = module.checks.filter(check => check.role === role);
+      if (!checks.length) {
+        const empty = element("div", "checklist-role-empty");
+        empty.append(element("span", "checklist-role", role), element("span", "muted", text("No checklist items")));
+        groups.append(empty);
+        continue;
+      }
+      const group = element("details", "checklist-role-group");
+      group.open = true;
+      group.append(element("summary", "checklist-role", role), ...checks.map(checklistRow));
+      groups.append(group);
+    }
+    domain.append(groups);
+    return domain;
+  }
+
+  if (usesEnglishChecklist(report) && report.localization_status === "failed") {
+    const warning = element("p", "notice", tr("Chinese report localization failed. The verified English assessment is available."));
+    warning.lang = uiLocale;
+    warning.setAttribute("role", "status");
+    content.append(warning);
+  }
+  if (report.summary) content.append(prose("p", "lead", report.summary));
   const request = section(content, assessment ? "Requirement Information" : "Request and Current Support");
-  if (report.requirement_summary) request.append(element("p", "text-block", report.requirement_summary));
+  if (report.requirement_summary) request.append(prose("p", "text-block", report.requirement_summary));
   if (assessment) {
     const info = assessment.requirement_info || {};
     field(request, "Jira ID", info.jira_id);
     field(request, "Requirement title", info.title);
     field(request, "Change type", info.change_type);
     field(request, "Assessment date", info.assessment_date);
-    field(request, "Scope", info.scope);
+    field(request, "Scope", info.scope, true);
     field(request, "Participants", Object.entries(info.participants ?? {}).map(([role, name]) => role + " · " + name).join(" / "));
     if (rawRequirement) {
       const original = element("details", "result-item");
@@ -170,17 +278,20 @@ function createReportView(report, sourceSnapshot, rawRequirement, locale, { open
     const support = report.current_support;
     const line = element("div", "inline-tags");
     if (support.status) line.append(tag(support.status, statuses, locale));
-    if (support.reason) line.append(element("span", "text-block", support.reason));
+    if (support.reason) line.append(prose("span", "text-block", support.reason));
     if (line.childElementCount) request.append(line);
     linkEvidence(request, support.evidence_ids);
   }
-  if (report.assumptions?.length) request.append(reportList(report.assumptions, locale));
+  if (report.assumptions?.length) request.append(reportList(report.assumptions, locale, explanationLocale));
 
   let summary = content;
   if (assessment) {
     const modules = new Map();
-    const checkedCount = (done, total) => tr("{done}/{total} checked", locale, { done, total });
     for (const module of assessment.modules ?? []) {
+      if (dynamicChecklist) {
+        modules.set(module.module_id, dynamicDomain(module));
+        continue;
+      }
       const details = element("details", "result-item checklist-module");
       const heading = element("summary", "checklist-heading");
       heading.append(
@@ -188,26 +299,7 @@ function createReportView(report, sourceSnapshot, rawRequirement, locale, { open
         checklistTag(module.status, module.reviewed_count),
         element("span", "muted", checkedCount(module.reviewed_count, module.checks.length)),
       );
-      details.append(heading);
-      for (const check of module.checks) {
-        const row = element("article", "checklist-row");
-        const labels = element("div", "inline-tags");
-        labels.append(element("span", "checklist-role", check.role), checklistTag(check.status, check.assessment_stage === "reviewed"));
-        row.append(labels, element("p", "result-title", check.question), element("p", "text-block", check.conclusion));
-        field(row, "Scope", check.scope);
-        if (check.requirement_quote) row.append(element("blockquote", "text-block", check.requirement_quote));
-        related(row, "Related impacts", check.impact_item_ids, impacts);
-        related(row, "Regressions", check.regression_scenario_ids, scenarios);
-        linkEvidence(row, check.evidence_ids);
-        if (!check.evidence_ids?.length && check.investigation_span_ids?.length) {
-          const actions = element("div", "evidence-actions");
-          for (const spanId of check.investigation_span_ids) {
-            actions.append(reportButton(text("View Tool Call"), () => viewTool(spanId)));
-          }
-          row.append(actions);
-        }
-        details.append(row);
-      }
+      details.append(heading, ...module.checks.map(checklistRow));
       modules.set(module.module_id, details);
     }
     const radar = element("div", "report-radar");
@@ -217,8 +309,12 @@ function createReportView(report, sourceSnapshot, rawRequirement, locale, { open
       const title = module
         ? reportButton(area.title, () => focusReportItem(module), "report-link")
         : element("p", "result-title", area.title);
-      card.append(title, checklistTag(area.status, area.reviewed_count));
-      card.append(element("p", "text-block", area.reason));
+      const reviewed = dynamicChecklist ? area.assessment_stage === "reviewed" : area.reviewed_count;
+      card.append(title, checklistTag(area.status, reviewed));
+      if (dynamicChecklist && reviewed && area.has_coverage_gaps) {
+        card.append(element("span", "tag tag-not_checked", text("Coverage gaps")));
+      }
+      card.append(prose("p", "text-block", area.reason));
       card.append(element("p", "muted", checkedCount(area.reviewed_count, area.check_count)));
       radar.append(card);
     }
@@ -235,7 +331,7 @@ function createReportView(report, sourceSnapshot, rawRequirement, locale, { open
       for (const impact of assessment.scope_summary?.[key] ?? []) {
         const row = element("article", "result-item");
         row.append(element("p", "result-title", text(heading) + " · " + impact.target), tag(impact.effect, impactEffects, locale));
-        if (impact.reason) row.append(element("p", "text-block", impact.reason));
+        if (impact.reason) row.append(prose("p", "text-block", impact.reason));
         related(row, "Related impacts", impact.impact_item_ids, impacts);
         linkEvidence(row, impact.evidence_ids);
         scope.append(row);
@@ -247,11 +343,11 @@ function createReportView(report, sourceSnapshot, rawRequirement, locale, { open
       const group = section(summary, heading, "h4");
       for (const issue of rows) {
         const card = element("article", "result-item");
-        card.append(element("p", "result-title", issue.question));
+        card.append(prose("p", "result-title", issue.question));
         card.append(tag(issue.status, { open: "Open", closed: "Closed" }, locale));
         field(card, "Contract", issue.contract);
         field(card, "Follow-up", [issue.follow_up_role, issue.owner].filter(Boolean).join(" · "));
-        field(card, "Resolution", issue.resolution);
+        field(card, "Resolution", issue.resolution, true);
         const areas = (assessment.modules ?? []).filter(module => issue.module_ids?.includes(module.module_id));
         for (const area of areas) {
           card.append(reportButton(area.title, () => focusReportItem(modules.get(area.module_id)), "report-link"));
@@ -276,7 +372,7 @@ function createReportView(report, sourceSnapshot, rawRequirement, locale, { open
     section(summary, heading, detailHeading).append(list);
   }
   if (!assessment && report.open_questions?.length) {
-    section(summary, "Open Questions").append(reportList(report.open_questions, locale));
+    section(summary, "Open Questions").append(reportList(report.open_questions, locale, explanationLocale));
   }
   if (entries.size) {
     const list = element("div", "result-list");
@@ -285,8 +381,8 @@ function createReportView(report, sourceSnapshot, rawRequirement, locale, { open
   }
   if (report.coverage || sourceSnapshot) {
     const group = section(summary, "Investigation Coverage", detailHeading);
-    if (typeof report.coverage === "string") group.append(element("p", "text-block", report.coverage));
-    else if (report.coverage?.length) group.append(reportList(report.coverage, locale));
+    if (typeof report.coverage === "string") group.append(prose("p", "text-block", report.coverage));
+    else if (report.coverage?.length) group.append(reportList(report.coverage, locale, explanationLocale));
     if (sourceSnapshot) {
       const snapshot = element("details", "result-item evidence-item");
       snapshot.append(element("summary", "", text("Source Snapshot")), reportList(sourceSnapshot, locale));

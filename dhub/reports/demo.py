@@ -1,7 +1,6 @@
 """Build the offline Frequency Cap report from the evidence read in this run."""
 
 from .impact import Report
-from .locale import ReportLocale, report_text
 
 DEMO_REQUIREMENT = (
     "Mandatory outbound campaigns should no longer bypass the frequency cap, "
@@ -10,7 +9,7 @@ DEMO_REQUIREMENT = (
 DEMO_REQUIREMENT_ZH = "即使启用了 Allow mandate campaign override，出站 Mandatory Campaign 也必须遵守频控上限。"
 
 
-def demo_report(evidence: dict[str, dict], locale: ReportLocale) -> Report:
+def demo_report(evidence: dict[str, dict], translations: dict[str, str]) -> Report:
     by_page = {row.get("page_id"): key for key, row in evidence.items()}
     by_path = {row.get("path"): key for key, row in evidence.items()}
     fd, settings = by_page.get("DEMO-FD2"), by_page.get("DEMO-SETTINGS")
@@ -20,7 +19,8 @@ def demo_report(evidence: dict[str, dict], locale: ReportLocale) -> Report:
     delivery = by_path.get("channel/delivery.py")
 
     def text(english: str, chinese: str) -> str:
-        return report_text(locale, english, chinese)
+        translations[english] = chinese
+        return english
 
     def refs(*keys):
         return [key for key in keys if key]
@@ -32,11 +32,11 @@ def demo_report(evidence: dict[str, dict], locale: ReportLocale) -> Report:
             "status": "confirmed" if verified else "potential" if keys else "unknown",
         }
 
-    def check(module_id, role, status, scope, impact, *, scenarios=()):
+    def check(check_id, role, question, status, scope, conclusion, keys, *, impacts=(), scenarios=()):
         return {
-            "check_id": f"{module_id}-{role.upper()}", "role": role, "status": status,
-            "conclusion": impact["reason"], "scope": scope, "impact_item_ids": [impact["id"]],
-            "evidence_ids": impact["evidence_ids"], "regression_scenario_ids": list(scenarios),
+            "check_id": check_id, "role": role, "question": question, "status": status,
+            "conclusion": conclusion, "scope": scope, "impact_item_ids": list(impacts),
+            "evidence_ids": keys, "regression_scenario_ids": list(scenarios),
         }
 
     def scenario(number, name, given, when, before, proposed, keys, *, existing=False):
@@ -47,17 +47,17 @@ def demo_report(evidence: dict[str, dict], locale: ReportLocale) -> Report:
         }
 
     decision = item(
-        "P5", "process", text("P5 Step 18 · Frequency Cap", "P5 第 18 步 · 频控"), "direct_change",
+        "P5", "process", "P5 Step 18 · Frequency Cap", "direct_change",
         text("Outbound Mandatory Campaigns above the cap would be blocked.", "超过频控上限的出站 Mandatory Campaign 将被拦截。"),
         refs(fd, freq), verified=bool(fd and freq),
     )
     rule = item(
-        "Rule", "business_rule", text("Mandatory Campaign exemption", "Mandatory Campaign 豁免"), "direct_change",
+        "Rule", "business_rule", "Mandatory Campaign exemption", "direct_change",
         text("Remove the existing exemption for the Outbound channel.", "移除出站渠道现有的频控豁免。"),
         refs(fd), verified=bool(fd), related=("P5",),
     )
     code = item(
-        "Code", "code", text("Shared Frequency Cap implementation and channel entry points", "共用频控实现与渠道入口"), "verify",
+        "Code", "code", "Shared Frequency Cap implementation and channel entry points", "verify",
         text("Both channels call the same function. Verify that the change is isolated to Outbound.",
              "两个渠道共用同一个函数，需要验证改动仅作用于出站。"),
         refs(freq, inbound, outbound), related=("Rule",),
@@ -69,13 +69,13 @@ def demo_report(evidence: dict[str, dict], locale: ReportLocale) -> Report:
         refs(settings, config, freq), related=("Rule",),
     )
     test = item(
-        "Test", "test", text("Frequency Cap regression tests", "频控回归测试"), "verify",
+        "Test", "test", "Frequency Cap regression tests", "verify",
         text("Review existing allow assertions and cover the new Outbound rule and existing Inbound behavior.",
              "核对现有放行断言，回归新的出站规则和已有的入站行为。"),
         refs(tests), related=("Code",),
     )
     downstream = item(
-        "Delivery", "downstream", text("Outbound candidates and delivery", "出站候选与触达"), "indirect_effect",
+        "Delivery", "downstream", "Outbound candidates and delivery", "indirect_effect",
         text("Blocking campaigns may reduce the candidate list passed to delivery.", "拦截活动可能减少传给触达服务的候选活动。"),
         refs(outbound, delivery), related=("P5",),
     )
@@ -91,13 +91,78 @@ def demo_report(evidence: dict[str, dict], locale: ReportLocale) -> Report:
         "Check the project sources for BOE simulation and outbound batch behavior under the changed frequency rule.",
         "在项目资料中核对频控规则变更对 BOE 模拟和出站批处理的影响。",
     )
+    outbound_scope = text("Outbound Mandatory Campaigns", "出站 Mandatory Campaign")
+    inbound_scope = text("Inbound Mandatory Campaigns with the override enabled", "启用覆盖开关的入站 Mandatory Campaign")
+    config_scope = text("Global Settings for the Frequency Cap override", "控制频控豁免的全局配置")
+    deployed_gap = text("The deployed override value still needs verification.", "部署环境中的覆盖开关取值仍需核实。")
+    decision_modules = [
+        {"module_id": "M01", "coverage": {"gaps": [deployed_gap]}, "checks": [
+            check(
+                "M01-DEV-OVERRIDE", "Dev", "Can the same override setting influence both channels?", "potential",
+                config_scope, settings_impact["reason"], settings_impact["evidence_ids"], impacts=("Config",),
+            ),
+            check(
+                "M01-DEV-DEPLOYED-VALUE", "Dev", "Which override value is active in the deployed environment?", "unknown",
+                config_scope,
+                text("The demo documents the override but does not establish the deployed value.",
+                     "示例文档记录了覆盖开关，部署环境的实际取值仍待核实。"),
+                refs(settings, config), impacts=("Config",),
+            ),
+        ]},
+        {"module_id": "M03", "checks": [
+            check(
+                "M03-DEV-DELIVERY", "Dev", "How could blocking these campaigns change the Outbound delivery candidates?",
+                "potential", text("Synthetic Outbound delivery consumer", "示例出站触达消费者"),
+                downstream["reason"], downstream["evidence_ids"], impacts=("Delivery",),
+            ),
+        ]},
+        {"module_id": "M04", "coverage": {"gaps": [boe_gap]}},
+        {"module_id": "M05", "coverage": {"gaps": [follow_up]}, "checks": [
+            check(
+                "M05-BA-OUTBOUND-EXEMPTION", "BA", "Will Outbound Mandatory Campaigns still bypass the cap above the limit?",
+                "impacted", outbound_scope, decision["reason"], decision["evidence_ids"], impacts=("P5", "Rule"),
+            ),
+            check(
+                "M05-BA-MARKETING", "BA", "Does the proposal change the cap for Outbound Marketing Campaigns?",
+                "not_impacted", text("Outbound Marketing Campaigns", "出站 Marketing Campaign"),
+                text("The existing cap applies to Marketing Campaigns. The change removes an exemption for Mandatory Campaigns.",
+                     "Marketing Campaign 仍适用现有频控。拟议变更取消的是 Mandatory Campaign 的豁免。"),
+                refs(fd, freq), scenarios=("S4",),
+            ),
+            check(
+                "M05-DEV-OUTBOUND-BRANCH", "Dev", "Which bypass branch must change for Outbound Mandatory Campaigns?",
+                "impacted" if freq and outbound else "unknown", outbound_scope,
+                text("The demo code bypasses the cap for Mandatory Campaigns. Check the branch and the Outbound caller.",
+                     "示例代码对 Mandatory Campaign 跳过频控。需核对豁免分支及其出站调用方。"),
+                refs(freq, outbound), impacts=("P5", "Code"),
+            ),
+            check(
+                "M05-DEV-INBOUND-CALLER", "Dev", "Could changing the shared bypass affect the Inbound caller?",
+                "potential", inbound_scope, code["reason"], code["evidence_ids"], impacts=("Code",),
+            ),
+            check(
+                "M05-QA-OUTBOUND-CAP", "QA", "Which Outbound cases verify the changed cap with and without the override?",
+                "potential", outbound_scope,
+                text("Check Mandatory Campaigns with the override on and off, within and above the cap. Retest the existing Marketing rule.",
+                     "分别用打开和关闭覆盖开关的 Mandatory Campaign 核查频控范围内与超频的情况，并回归现有 Marketing 规则。"),
+                refs(fd, freq, tests), impacts=("Test",), scenarios=("S1", "S2", "S3", "S4"),
+            ),
+            check(
+                "M05-QA-INBOUND-EXEMPTION", "QA", "Will the existing Inbound exemption still work above the cap?",
+                "potential", inbound_scope,
+                text("Verify that an Inbound Mandatory Campaign above the cap is still allowed when the override is enabled.",
+                     "验证覆盖开关启用时，超过频控上限的入站 Mandatory Campaign 仍可放行。"),
+                refs(inbound, freq, tests), impacts=("Test",), scenarios=("S5",),
+            ),
+        ]},
+    ]
     return Report.model_validate({
         "requirement_summary": text(
             "Outbound Mandatory Campaigns must respect the Frequency Cap even when the override is enabled.", DEMO_REQUIREMENT_ZH,
         ),
         "summary": text(
             "The proposed change affects P5 Step 18. Preserve Inbound behavior where both channels use the same implementation.",
-            "拟议变更影响 P5 第 18 步。入站和出站共用实现，需要验证原有入站行为。",
+            "拟议变更影响 P5 Step 18。入站和出站共用实现，需要保留原有入站行为并进行回归验证。",
         ),
         "assumptions": [text(
             "This demo uses synthetic data and covers the Outbound Frequency Cap decision.", "本示例使用合成资料，评估出站频控决策。",
@@ -129,17 +194,7 @@ def demo_report(evidence: dict[str, dict], locale: ReportLocale) -> Report:
         "open_questions": [follow_up],
         "checklist_assessment": {
             "requirement_info": {"scope": channel_scope},
-            "modules": [
-                {"module_id": "M01", "checks": [check("M01", "Dev", "potential", channel_scope, settings_impact)]},
-                {"module_id": "M03", "checks": [check(
-                    "M03", "Dev", "potential", text("Synthetic delivery consumer", "示例触达消费者"), downstream,
-                )]},
-                {"module_id": "M05", "checks": [
-                    check("M05", "BA", "impacted", channel_scope, decision),
-                    check("M05", "Dev", "potential", channel_scope, code),
-                    check("M05", "QA", "potential", channel_scope, test, scenarios=("S1", "S2", "S3", "S4", "S5")),
-                ]},
-            ],
+            "modules": decision_modules,
             "scope_summary": {
                 "configuration": [{
                     "target": settings_impact["target"], "effect": "verify", "reason": settings_impact["reason"],
@@ -149,7 +204,7 @@ def demo_report(evidence: dict[str, dict], locale: ReportLocale) -> Report:
             "open_questions": [{"question": boe_gap, "module_ids": ["M03", "M04"], "follow_up_role": "Dev"}],
             "dependencies": [{
                 "question": downstream["reason"], "module_ids": ["M03", "M05"],
-                "contract": text("Outbound candidate list", "出站候选列表"), "follow_up_role": "Dev",
+                "contract": "Outbound candidate list", "follow_up_role": "Dev",
                 "evidence_ids": downstream["evidence_ids"],
             }],
         },

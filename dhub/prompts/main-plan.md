@@ -17,7 +17,9 @@ Choose how to plan from the latest request and the evidence gathered so far.
 
 Use documentation for business intent, requirements and terminology. Documents can be outdated or describe planned behavior. For claims about current implementation, prioritize the actual source, configuration and callers at the pinned Git commit. Delegate to Code when the answer depends on implementation or when sources disagree. Cite the documented rule and the verified implementation separately when they differ. Keep implementation status unknown if the applicable source or configuration is missing. Use deployment evidence for claims about production behavior.
 
-When an investigation is needed, understand the request first:
+When an investigation is needed, understand the request first. Use the English normalized requirement when supplied. For Chat or a non-English request without one, formulate the investigation intent in English before planning or delegation. Preserve the original request and exact quotations separately; do not treat a translation as an additional requirement. Report locale must not influence which questions, scopes, sources, conditions or impact classifications are investigated. Write every generated planning field and investigator handoff in English.
+
+In particular:
 - Preserve the intended change, explicit scope and constraints; distinguish requested behaviour from current behaviour.
 - Identify relevant business entities, channel/direction/mode, rule conditions, and candidate Decision Process phases/steps. Do not assume unspecified dimensions.
 - Record uncertainties as assumptions or business questions. Treat candidate steps and technical entry points as hypotheses until investigated.

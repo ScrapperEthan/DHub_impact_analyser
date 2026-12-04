@@ -1,13 +1,19 @@
 # Tools
 
-每个模型可调用工具放在同名 `.py` 文件中。工具函数的签名、默认值和 docstring 决定模型接口，显式参数模型可以通过 `args_schema` 提供。
+目录下的同名 Python 文件定义模型可调用的工具。[registry.py](registry.py) 把函数及可选的 `args_schema`、Trace 字段和证据构造函数绑定成 `ToolDefinition`。
 
-| 使用方 | 工具与注册入口 |
-| --- | --- |
-| Main | [investigate_domain](investigate_domain.py)、[investigate_code](investigate_code.py)、[update_plan](update_plan.py)，由 [Main](../agents/main.py) 绑定到本次调查 |
-| Domain | [list_documents](list_documents.py)、[search_documents](search_documents.py)、[read_document](read_document.py)、[get_document_metadata](get_document_metadata.py)，见 [DomainTools](domain.py) |
-| Code | [get_repository_metadata](get_repository_metadata.py)、[list_files](list_files.py)、[search_code](search_code.py)、[read_file](read_file.py)、[codegraph_explore](codegraph_explore.py)、[codegraph_read_result](codegraph_read_result.py)，见 [CodeTools](code.py) |
+| 调用方 | 入口 | 可以做什么 |
+| --- | --- | --- |
+| Main | [investigate_domain.py](investigate_domain.py) · [investigate_code.py](investigate_code.py) · [update_plan.py](update_plan.py) | 派单、补查和更新计划 |
+| Domain | [DomainTools](domain.py) | [浏览目录](list_documents.py)、[检索章节](search_documents.py)、[读原文](read_document.py)、[核对页元数据](get_document_metadata.py) |
+| Code | [CodeTools](code.py) | [核对仓库版本](get_repository_metadata.py)、[找文件](list_files.py)、[搜源码](search_code.py)、[读文件](read_file.py)、[查代码图](codegraph_explore.py)和[续读图结果](codegraph_read_result.py) |
 
-[registry.py](registry.py) 将函数绑定为 `ToolDefinition`。`TRACE_FIELDS` 选择可进入 Trace 的字段，读取原文的工具由 `evidence_factory` 产生证据。`utils/` 包含工具专用的分页、范围检查、图窗口校验和派单处理。
+## 从查询到证据
 
-新增资料工具时，在同名文件实现调用和参数，将它注册到所属 Investigator。具体快照、路径和原文访问使用 [sources/](../sources/README.md)，执行预算和证据登记由 [AgentRuntime](../agents/runtime.py) 处理。 [工具契约](../../docs/expected-tools.md)
+Confluence 工具用英文关键词检索。收到 `english_query_required` 时，以英文术语重试。报告、Chat 和离线调查调用同一工具入口。代码与 CodeGraph 查询保留真实标识符，读原文继续使用来源给出的页、版本、章节或路径。语言检查见 [language.py](utils/language.py)。
+
+搜索和图查询提供调查线索。要引用内容，先用 `read_document` 或 `read_file` 打开原文。`evidence_factory` 提供来源字段，[AgentRuntime](../agents/runtime.py) 生成 `evidence_id`，记录对应 `tool_span_id`，并在显式任务下关联 `task_id`。各工具的 `TRACE_FIELDS` 决定哪些调用参数进入 Trace。 [结果与引用契约](../../docs/expected-tools.md)
+
+## 添加或修改工具
+
+在同名文件调整参数、查询逻辑与 docstring，再更新对应 Investigator 的注册入口。通用资料访问放在 [sources/](../sources/README.md)，分页、查询验证、图窗口和派单逻辑放在 [utils/](utils/)。修改原文工具时，从一次真实的读取结果核对引用范围和 Trace。修改搜索时也验证零命中、截断和来源不可用的区别。 [工具测试](../../tests/README.md)

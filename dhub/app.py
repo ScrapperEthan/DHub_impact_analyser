@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Annotated
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, field_validator
 
 from .llm import LLMError
 from .reports.locale import ReportLocale
@@ -35,8 +35,15 @@ UserText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1,
 
 
 class RunRequest(BaseModel):
-    requirement: UserText
+    requirement: Annotated[str, StringConstraints(min_length=1, max_length=8000)]
     locale: ReportLocale = "en"
+
+    @field_validator("requirement")
+    @classmethod
+    def preserve_nonblank_requirement(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Enter a change request.")
+        return value
 
 
 class ChatTurn(BaseModel):

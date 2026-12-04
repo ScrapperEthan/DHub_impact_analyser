@@ -1,6 +1,6 @@
 # DHub PoC API 页面和 Trace
 
-V1 沿用现有调查和事件接口，在运行请求上增加语言选择，在新报告上生成 Checklist 扩展。 [V1 报告字段](specs/v1/README.md#报告数据契约) · [语言与历史回放](specs/v1/language.md#生成与回放契约)
+V1 沿用运行及事件接口。请求中的 `locale` 选择报告说明语言，新报告保存英文 Checklist 与已校验的英文评估。 [V1 报告字段](specs/v1/README.md#报告数据契约) · [语言与历史回放](specs/v1/language.md#4-界面切换与兼容)
 
 ## 最小运行服务
 
@@ -22,7 +22,7 @@ FastAPI 接收需求并运行 LangGraph。单进程后台执行分析，SQLite �
 | --- | --- |
 | `queued` / `running` | 已接收，等待执行或调查进行中 |
 | `succeeded` | 已交付有效报告。报告可以包含覆盖范围内仍需业务方确认的问题 |
-| `partial` | 关键调查受限但已有可用报告，例如资料缺失、工具超时、预算或运行时限用尽、需求范围不足。报告解释缺口 |
+| `partial` | 调查或报告生成受限，已有可用结果。报告解释资料、预算和其他覆盖缺口。中文本地化失败时提示并展示英文评估 |
 | `failed` | 模型没有交付报告，例如网关错误、连接失败、请求超时或报告两次不符合结构。`error` 写明原因并遮盖凭证。失败前登记的证据保留在 `report.evidence`，Trace 仍可查看 |
 
 流式接口使用 `application/x-ndjson`，每个 UTF-8 JSON 对象占一行。分析页断线后从最近的 `seq` 继续，刷新可用相同 `run_id` 回放计划与 Trace。服务端在同一事务中保存报告（如有）、运行终态和 `run.finished`。进程重启后，中断运行进入 `failed`，打开的调用以中断原因结尾，已有事件可回看。
@@ -41,9 +41,13 @@ FastAPI 接收需求并运行 LangGraph。单进程后台执行分析，SQLite �
 | `evidence[]` | 已读取的证据引用，结构见下 |
 | `regression_scenarios[]` | 情景、触发条件、当前预期、拟议预期和依据。可关联已有测试。证据未确定的预期留空或注明假设 |
 | `coverage` 与 `open_questions[]` | 已调查资料、不完整来源和待业务方或开发者确认的问题 |
-| `checklist_assessment` | V1 的版本化 Checklist，包含需求信息、耦合雷达、分模块核查、波及面、待澄清问题、跨团队依赖和待签字项。早期历史报告可缺少此对象 |
+| `checklist_assessment` | V1 的版本化 Checklist，包含需求信息、雷达、各 Domain 的动态核查与覆盖、波及面、待澄清问题、跨团队依赖和签字项。`schema_version: 2`、`template_version: v1-dynamic-1` 使用动态分组；旧固定题目以 `schema_version: 1` 回放，V0 可缺少此对象 |
+| `canonical_assessment` | 已校验的英文评估。包含相同的 Checklist、结论、覆盖及 `normalized_requirement`。通过外层 `evidence` 解析同次运行的证据引用 |
+| `language_policy`、`explanation_locale`、`localization_status` | `english-checklist-v1` 使用固定英文标题、字段、模块、问题和标签。`explanation_locale` 为实际说明语言。若中文本地化失败，分别为 `en` 和 `failed`，运行记录的 `locale` 仍为提交时的语言。无策略标记的历史报告沿用原视图 |
 
 `kind` 可为 `process`、`business_rule`、`code`、`configuration`、`test`、`downstream` 或 `conflict`。`effect` 可为 `direct_change`（拟议变更直接触及）、`indirect_effect`（输入输出或依赖可能受影响）或 `verify`（需要进一步核对）。影响项的 `status` 可为 `confirmed`、`potential` 或 `unknown`。`confirmed` 表示该影响有当前资料支持，拟议行为以预期表述。`potential` 写明推断和条件，`unknown` 写清所缺证据。已确认的影响和现有能力判断须有能够打开或定位的证据。
+
+动态 Checklist 的 `modules[]` 始终有七个 Domain。每个 Domain 有 `checks`、`coverage`、`check_count`（实际条数）和 `reviewed_count`（已核查条数）。`coverage` 保存范围、结论、缺口、证据、调查跨度和 `unreviewed_roles`，可在零核查项时记录实际调查。`unknown` 配合 `assessment_stage` 的 `reviewed` 或 `unassessed` 分别显示 Unverified 或 Not checked。 [动态 Checklist 规格](specs/v1/dynamic-checklist.md)
 
 每条证据包含 `evidence_id`、`source_type`、`excerpt` 和 `tool_span_id`。证据 ID 在运行内唯一，`tool_span_id` 指向实际返回该证据的工具调用。由显式任务派单收集的证据还带有 `task_id`。来源定位如下。
 

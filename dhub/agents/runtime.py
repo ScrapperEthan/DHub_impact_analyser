@@ -22,6 +22,7 @@ from ..config import MAX_RUN_TIMEOUT, Settings
 from ..llm import LLMError, create_client
 from ..sources.utils import SourceError
 from ..tools.registry import ToolDefinition
+from ..tools.utils.language import has_non_english_prose
 
 if TYPE_CHECKING:
     from ..sources.manager import Sources
@@ -39,6 +40,7 @@ TOOL_LIMIT = f"The run reached the limit of {MAX_RUN_TOOLS} source tool calls."
 BUDGET_MESSAGE = "No call budget or time remains for this request. Finish from existing evidence and state the gap."
 DEFAULT_HINT = "Adjust the arguments or use another source tool, or record the gap."
 RECOVERY_HINTS = {
+    "english_query_required": "Rephrase the query using English glossary terms and retry. Keep exact code identifiers.",
     "invalid_arguments": "Correct the arguments against the tool schema and retry once.",
     "invalid_path": "Use a repository-relative path from search_code or list_files.",
     "file_not_found": "Find the path with list_files or search_code before reading.",
@@ -55,6 +57,10 @@ RECOVERY_HINTS = {
     "knowledge_unavailable": "The Confluence snapshot is unavailable. Record the gap.",
     "graph_result_not_found": "Use a result_id returned by codegraph_explore in this run.",
 }
+VERBATIM_FINDING_FIELDS = frozenset({
+    "excerpt", "quote", "source_quote", "path", "symbol", "page_id", "section_id", "repo_id",
+    "possible_identifiers", "config_keys",
+})
 T = TypeVar("T")
 
 
@@ -490,7 +496,20 @@ class AgentRuntime:
             {"role": "user", "content": as_json(data)},
         ]
         try:
-            findings = json_object(self.chat_with_tools(agent, span, messages, tools))
+            content = self.chat_with_tools(agent, span, messages, tools)
+            findings = json_object(content)
+            if has_non_english_prose(findings, verbatim_fields=VERBATIM_FINDING_FIELDS):
+                repaired = self.chat([
+                    *messages,
+                    {"role": "assistant", "content": content},
+                    {"role": "system", "content": (
+                        "Return the same findings as one JSON object in English. "
+                        "Keep exact identifiers, quotations, facts, and evidence IDs."
+                    )},
+                ], agent=agent)
+                findings = json_object(repaired.get("content"))
+                if has_non_english_prose(findings, verbatim_fields=VERBATIM_FINDING_FIELDS):
+                    raise LLMError("The investigator did not return findings in English.")
         except LLMError as exc:
             self.note(f"{stage} · {exc}")
             findings = {"open_questions": [f"Investigation incomplete. See the trace for {stage.lower()}."]}

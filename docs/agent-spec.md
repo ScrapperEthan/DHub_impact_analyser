@@ -2,29 +2,27 @@
 
 在线聊天和影响分析共用 Main Agent 和 LangGraph 调度。两个 Investigator 各有模型上下文、只读工具白名单和 Trace 身份，工具执行与证据登记由 `AgentRuntime` 负责。 [Expected Workflow](expected-workflow.md) · [Expected Tools](expected-tools.md)
 
-以下是 V0 调查基线。V1 沿用这一编排，调整最终报告。领域专家计划在 V2 验证。 [V1 报告规格](specs/v1/README.md) · [V2 领域专家架构](specs/v2/README.md)
+V1 沿用这套调查编排。Main 用英文形成并校验评估，再按报告语言呈现。领域专家是 V2 候选。 [V1 报告规格](specs/v1/README.md) · [V2 领域专家架构](specs/v2/README.md)
 
-## 当前 V0 运行流程
+## 当前运行流程
 
 `analyzer` 绑定文档和仓库快照，然后由 `MainProcessImpactAnalyser` 启动在线循环。聊天用会话历史回答当前问题，影响分析按证据覆盖要求调查变更。 [运行入口](../dhub/analyzer.py) · [主 Agent](../dhub/agents/main.py)
 
-![当前 V0 LangGraph。主 Agent 选择业务或代码调查，读取返回结果后继续判断，或校验并交付最终回复。](diagrams/current-workflow.svg)
+![V1 在线运行。分析与 Chat 共享 Main、Domain、Code 和证据链。分析校验英文评估后呈现报告，Chat 交付本轮回复。](diagrams/current-workflow.svg)
 
 ### Adaptive Planning
 
 每次请求从 `plan = null` 开始。Main 可以直接回答、用上下文决定下一次调查，或通过 `update_plan` 发布结构化计划。后续发现可以触发首次发布，也可以调整范围、候选流程步骤和任务状态。每个有效版本包含目标、范围、任务及调整原因，并作为 `plan.updated` 事件发送到页面。计划操作和调查派单都使用现有 LangGraph 的 `main → delegate → main` 循环。 [计划结构](expected-tools.md#12-update_plan) · [事件契约](api-ui-trace.md#调查计划事件)
 
-Main 从工具结果读取最新版本。对于仍有待调查事项的终稿，Main 可再判断一次是否补查或记录原因。最终仍开放的任务会标为 `blocked`，缺口进入分析报告的 `open_questions` 或聊天回复。明确跳过的任务保留公开说明。分析的完成标准仍以证据和覆盖要求为准。
+Main 从工具结果读取最新版本。准备结束时，可以再检查一次开放任务并决定是否补查。最终仍开放的任务标为 `blocked`，缺口进入报告的 `open_questions` 或聊天回复。明确跳过的任务保留公开原因。
 
 ### 多轮调查和交接
 
-`main` 在 `question` 中说明范围、已知发现和待核实问题，并在显式计划中附上 `task_id`。`delegate` 执行派单，每个 Investigator 都收到原始需求、当前计划（如有）、快照和两侧已有 findings。Trace 记录派单问题和适用的任务 ID。运行时将源文档或代码的读取证据绑定到对应任务，并在计划快照中发布 `evidence_ids`。 [共享规划指令](../dhub/prompts/main-plan.md)
+`main` 在英文 `question` 中给出范围、已知发现和待核实问题。显式计划中的派单还需附上 `task_id`。Investigator 收到英文调查请求、快照、已有 findings 和当前计划。运行时把实际读取的证据绑定到任务，并在计划快照中发布 `evidence_ids`。 [共享规划指令](../dhub/prompts/main-plan.md)
 
 调查结果带着本次新登记的证据返回 `main`。例如，Main 可根据频控规则写出代码任务，调查 `should_allow_campaign` 的 Outbound 分支和 Inbound 调用。发现适用范围仍有缺口时，再派 Domain 核对例外。两种任务模式都可以重复派单。
 
-Main 生成聊天回复和报告时共用终稿表达规则。聊天围绕当前问题交付答案，报告在固定字段里写清影响、触发条件和待核实事项。两种模式沿用本次调查证据。 [终稿提示词](../dhub/prompts/README.md#终稿表达规则)
-
-报告终稿由 Pydantic 校验。模型有一次格式修复机会，`ground_report` 校验本次运行的证据 ID 并降级缺证结论。引用原文与结论的语义对齐仍需核对。离线 Frequency Cap 样例按脚本检查原文、代码和补充资料。
+Chat 按对话语言回复。分析草稿经 Pydantic 校验，失败时可尝试一次修复。`ground_report()` 核对同次运行的证据 ID，降低缺证结论的确定性，形成英文 Canonical Assessment。终稿阶段用同一份评估生成英文或中文说明。离线 Frequency Cap 样例按固定脚本调查并沿用报告校验。 [终稿提示词](../dhub/prompts/README.md#终稿表达规则) · [报告模块](../dhub/reports/README.md)
 
 ### 运行状态和预算
 
@@ -44,7 +42,7 @@ Main 生成聊天回复和报告时共用终稿表达规则。聊天围绕当前
 
 ## Domain Knowledge Investigator
 
-**目标输入**为主 Agent 的业务问题、适用范围和术语，以及运行绑定的 Confluence 快照。它可以使用精简 Baseline 和术语别名来组织调查。V0 在线每次接收原始需求、派单、已有发现和快照。
+Domain 接收英文业务问题、适用范围、已有 findings 和 Confluence 快照。它用 Baseline 与术语别名定位规则、例外和候选决策步骤。
 
 **调查流程**
 
@@ -79,7 +77,7 @@ V0 加载快照时预计算各章节的规范化正文和关键词。检索时�
 
 ## Code Investigator
 
-**目标输入**为代码调查任务、业务线索和项目仓库的固定快照。任务中应明确要查的现有条件、调用方、配置范围和已有测试。V0 交接提供原始需求、已有 Domain findings 和当前显式计划（如有）。
+Code 接收英文任务、业务线索和固定的仓库快照。派单说明要核对的条件、调用方、配置或测试，并带上已有 Domain findings 和可用的计划。
 
 **调查流程**
 

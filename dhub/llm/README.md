@@ -1,13 +1,19 @@
 # LLM
 
-模型网关适配器使用统一的 `ChatClient.chat()` 接口，返回 `ChatResult`。AgentRuntime 处理会话、工具执行和剩余时间。
+网关适配器把 `AgentRuntime` 的消息和工具定义转换为 provider 请求，并用 `ChatResult` 返回回复、工具调用和用量。运行时负责真正执行工具和维护对话轮次。
 
-| 文件 | 职责 |
+| 入口 | 职责 |
 | --- | --- |
-| [types.py](types.py) | 客户端接口、对话结果和 `LLMError` |
-| [http.py](http.py) | 网关 URL 检查、HTTP 请求和通用错误处理。`LLMError` 带上 HTTP 状态、网关返回的错误说明或连接异常类型，并遮盖 API key |
-| [openai_chat.py](openai_chat.py) | Chat Completions 请求及工具调用转换 |
-| [local_responses.py](local_responses.py) | Responses 请求、工具调用及跨轮 reasoning 项 |
-| [__init__.py](__init__.py) | `PROVIDERS` 和 `create_client()` |
+| [types.py](types.py) | 定义 `ChatClient.chat()`、`ChatResult` 和 `LLMError` |
+| [http.py](http.py) | 校验地址，发送请求，提取 HTTP 状态、网关错误或连接异常，遮盖错误中的 API key |
+| [openai_chat.py](openai_chat.py) | 发送 Chat Completions 请求，标准化工具 ID 和参数。`MAX_TOKENS` 传给 `max_tokens`，推理设置传给 `reasoning_effort` |
+| [local_responses.py](local_responses.py) | 发送 Responses 请求，把工具返回转为 `function_call_output`，保留多轮调用、reasoning 项与 `call_id`。`MAX_TOKENS` 传给 `max_output_tokens`，推理设置传给 `reasoning.effort` |
+| [__init__.py](__init__.py) | 用 `PROVIDERS` 和 `create_client()` 选择在线客户端 |
 
-站点参数统一由 [config/](../config/README.md) 读取。新增 provider 时在独立文件实现接口，在 `PROVIDERS` 注册，并用模拟网关验证请求与工具调用往返。合成演示的 `offline` 路径由 [AgentRuntime](../agents/runtime.py) 和各角色处理。
+## 接线与排查
+
+两种适配器都接受带版本路径的根地址或完整协议端点。远程 Responses 需要 HTTPS、API key 和 `LLM_ALLOW_NONLOOPBACK=true`，可以用 `SSL_CERT_FILE` 指定企业 CA。Responses 发送 `store: false`，使用直连。Chat Completions 遵循 HTTPX 的环境代理设置。 [模型配置](../config/README.md)
+
+应用的 NDJSON 流由 FastAPI 根据调查事件生成。网关适配器逐次等待完整模型结果，Agent 统一按运行的剩余时间调用。离线演示由各位 Agent 的离线入口执行。 [API 与 Trace](../../docs/api-ui-trace.md)
+
+新增 provider 时，在独立文件实现客户端接口并加入 `PROVIDERS`。用模拟网关核对正常回复、原生工具调用往返、用量和错误，再核对真实网关支持的模型 ID 与工具协议。 [网关测试](../../tests/README.md)

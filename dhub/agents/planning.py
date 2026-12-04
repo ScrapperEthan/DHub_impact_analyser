@@ -2,10 +2,14 @@
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
+
+from ..tools.utils.language import require_english_text
 
 
-PlanText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]
+PlanText = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400), AfterValidator(require_english_text),
+]
 TaskId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,31}$")]
 OPEN_TASK_STATUSES = {"pending", "in_progress"}
 

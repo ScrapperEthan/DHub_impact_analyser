@@ -37,6 +37,17 @@ class DocumentSearchTest(unittest.TestCase):
             "path": path, "feature_drop": feature_drop,
         }
 
+    def test_search_rejects_mixed_and_chinese_keywords_but_preserves_read_text(self):
+        page = self.page("decision", "# Frequency Cap\nEnglish rule with literal identifier `频控键`.\n")
+        tools = self.tools(page)
+        for query in ("频控", "Frequency Cap 频控", "Frequency Cap `频控键`"):
+            with self.subTest(query=query), self.assertRaises(SourceError) as rejected:
+                tools.search_documents(query)
+            self.assertEqual(rejected.exception.code, "english_query_required")
+        hit = tools.search_documents("Frequency Cap")["results"][0]
+        original = tools.read_document("decision", 1, section_id=hit["section_id"])
+        self.assertIn("`频控键`", original["content"])
+
     def test_repeated_headings_preamble_and_parent_windows(self):
         text = (
             "Preface statement.\r\n# Main\r\n## Rules\r\noriginal policy\r\n"

@@ -4,6 +4,8 @@
 
 ## 合并本轮目录调整
 
+交接文件包括 `dhub/`、`demo/`、`docs/`、`tests/`、`requirements.txt`、`README.md`、`AGENTS.md`、`.env.example` 和 `.gitignore`。在目标环境安装依赖、接入实际资料并注入凭证。
+
 | 要找的实现 | 入口 |
 | --- | --- |
 | 模型可调用工具 | `dhub/tools/<工具名>.py`，如 [search_code.py](../dhub/tools/search_code.py)、[codegraph_explore.py](../dhub/tools/codegraph_explore.py) |
@@ -11,7 +13,7 @@
 | Confluence 导出与快照加载 | [confluence.py](../dhub/sources/confluence.py) · [documents.py](../dhub/sources/documents.py) |
 | 单次运行的数据和工具组装 | [sources/manager.py](../dhub/sources/manager.py) |
 | 模型实现与注册 | [llm/](../dhub/llm/) · [PROVIDERS 与 create_client](../dhub/llm/__init__.py) |
-| 聊天与报告终稿表达 | `dhub/prompts/` 随应用同步。Main 从本地读取共享表达规则，再随请求发给现有网关。GitHub 用于查阅参考版本。 [提示词](../dhub/prompts/README.md#终稿表达规则) |
+| 聊天、英文评估与中文终稿 | `dhub/prompts/` 随应用同步。Main 按调用阶段加载 Chat、英文评估或中文说明的提示词。 [加载顺序](../dhub/prompts/README.md#v1-加载顺序) |
 | 设置与默认值 | [settings.py](../dhub/config/settings.py) · [settings.yaml](../dhub/config/settings.yaml) |
 | SQLite 和 Trace 回放 | [runs.py](../dhub/store/runs.py) · [events.py](../dhub/store/events.py) |
 

@@ -1,5 +1,29 @@
 # Reports
 
-[impact.py](impact.py) 定义影响报告、当前支持程度、影响项和回归场景。[`checklist.py`](checklist.py) 校验核查、影响、回归场景和实际工具跨度的关联，按 [模板](checklist_template.json) 生成未核查项、雷达和人工签字栏。报告校验使用同次运行的登记证据。
+报告模块把 Main 的英文草稿变成可评审的 Canonical Assessment，再按提交语言生成说明。两种语言共用同一套结论、核查项、回归场景和证据。
 
-[Main Agent](../agents/main.py) 按运行语言生成报告，[AgentRuntime](../agents/runtime.py) 登记实际读取的证据。[demo.py](demo.py) 生成两种语言的离线样例，[locale.py](locale.py) 定义报告语言和系统提示。报告字段有改动时检查模型输出 Schema、API、回放和报告界面。 [报告规格](../../docs/specs/v1/README.md)
+## 从草稿到可回放报告
+
+1. [impact.py](impact.py) 的 `Report` 定义当前支持度、影响、回归场景和 Checklist 草稿。Main 校验模型输出，格式或语言不合要求时允许一次修复。
+2. `ground_report()` 用本次运行的证据表过滤无效引用，移除找不到的关联，并降低缺证结论的确定性。[checklist.py](checklist.py) 保留具体核查，补齐七个 Domain 的调查覆盖。后端按实际条目和有效依据计算状态、计数、四类雷达及待签字状态。
+3. [localization.py](localization.py) 的 `render_assessment()` 复制已校验结果。英文直接呈现。中文只替换允许字段里的摘要、结论、条件、建议和其他说明。字段路径必须完整匹配，说明中的受保护字面值须保留。
+4. `RunStore` 把英文评估、终稿及证据存入同一条运行。中文生成失败时，报告提供已校验的英文内容并标记 `localization_status: failed`。 [运行存储](../store/README.md)
+
+[Main](../agents/main.py) 发起在线中文说明的无工具调用。[demo.py](demo.py) 生成离线 Frequency Cap 评估及对应中文说明，[locale.py](locale.py) 管理支持的语言和系统缺口文案。英文 Checklist、原始需求引文和来源定位可用于两版对照。 [语言与字段规则](../../docs/specs/v1/language.md)
+
+## 动态 Checklist 与覆盖
+
+Main 读取 [21 条英文调查指南](checklist_template.json)。每个 Domain 的 BA、Dev、QA 可以有任意数量的具体核查。每项有独立 `check_id`、问题、状态、范围、结论和同次运行引用。`coverage` 记录已查范围、结论、缺口、证据、调查跨度和未有调查记录的角色。未调查的 Domain 显示 Not checked，有调查记录但证据不足的范围显示 Unverified。 [动态 Checklist 规格](../../docs/specs/v1/dynamic-checklist.md)
+
+新版 `checklist_assessment` 使用 `schema_version: 2`、`template_version: v1-dynamic-1`。`language_policy: english-checklist-v1` 继续表示英文结构。中文终稿仅本地化核查和覆盖中的解释文字，结构及关联从交付前的英文评估复制。
+
+## 常改的入口
+
+| 改动 | 同时核对 |
+| --- | --- |
+| 修改领域、调查指南或状态展示 | 英文调查指南、`ground_checklist()`、[报告渲染](../static/report-view.js) |
+| 新增报告正文或回归字段 | `Report`、[报告提示词](../prompts/main-report.md)、本地化允许字段、离线样例 |
+| 调整证据关联 | `ground_report()`、`ground_checklist()`、实际工具跨度和 [API 约定](../../docs/api-ui-trace.md#影响报告约定) |
+| 处理历史或中文失败 | `language_policy`、`explanation_locale`、`localization_status` 和前端判定 |
+
+报告正文读取外层字段。`report.canonical_assessment` 保存英文评估，外层 `report.evidence` 供两个版本共用。历史报告继续按已保存的模板和语言打开。引用校验证明原文可定位，评审仍须核对原文是否支持具体条件和结论。 [V1 验收](../../docs/validation/v1-acceptance.md)

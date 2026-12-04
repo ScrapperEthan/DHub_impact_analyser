@@ -5,6 +5,7 @@ import re
 from ..sources.documents import Document, Section
 from ..sources.utils import SourceError, match_excerpt, query_tokens
 from .utils.document_scope import document_coverage, matches_scope
+from .utils.language import require_english_query
 from .utils.paging import bounded_size, search_page
 
 
@@ -15,13 +16,15 @@ def search_documents(
     self, query: str, feature_drop: str | None = None, ancestor: str | None = None, limit: int = 8,
     page_id: str | None = None, version: str | int | None = None,
 ) -> dict:
-    """Find Markdown sections by keywords and phrase relevance, optionally within a page/version.
+    """Find English Markdown sections by English keywords and phrase relevance.
 
+    Use English business terms even if the requirement was written in Chinese.
     Use page_id, version and section_id from a hit to read the original text.
     """
     query = " ".join(query.split())
     if not query or "\0" in query or len(query) > 240:
         raise SourceError("invalid_query", "Use a non-empty document query up to 240 characters.")
+    require_english_query(query)
     page_id = page_id.strip() if page_id else None
     version = str(version).strip() if version is not None else None
     if version is not None and not page_id:
@@ -57,17 +60,12 @@ def search_documents(
                 hits.append((local_score + page_score, doc, section))
     hits.sort(key=lambda hit: -hit[0])
     phrase = re.compile(re.escape(query), re.IGNORECASE)
-    words = "|".join(_keyword_expression(term) for term in sorted(terms, key=lambda term: (-len(term), term)))
+    words = "|".join(
+        rf"(?<![^\W_]){re.escape(term)}(?![^\W_])" for term in sorted(terms, key=lambda term: (-len(term), term))
+    )
     keyword = re.compile(words, re.IGNORECASE) if words else None
     results = [_document_hit(doc, section, phrase, keyword) for _, doc, section in hits[:limit + 1]]
     return search_page(results, limit, status=status, scope=scope, warnings=warnings, unavailable=unavailable)
-
-
-def _keyword_expression(term: str) -> str:
-    escaped = re.escape(term)
-    if re.fullmatch(r"[\u3400-\u9fff]+", term):
-        return escaped
-    return rf"(?<![^\W_]){escaped}(?![^\W_])"
 
 
 def _document_hit(doc: Document, section: Section, phrase: re.Pattern, keyword: re.Pattern | None) -> dict:

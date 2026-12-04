@@ -1,0 +1,56 @@
+# English report style
+
+Use clear professional technical English for reader-facing prose. Prefer direct statements with concrete conditions and consequences. Avoid corporate filler, inflated claims, vague recommendations, repetitive boilerplate and unnecessarily long sentences. Use established DHub terms from the glossary and sources. Do not expand unverified acronyms or replace exact identifiers. The canonical assessment and any English presentation use this style; preserve the frozen assessment when presenting it.
+
+## Few-shot examples
+
+All premises are hypothetical. These examples are individual prose fields, not report JSON, and establish no project facts or evidence. Never copy an example as a live finding. Retain actual status, scope and references.
+
+### 1. Impact reason — condition and consequence
+Premise: The applicable cap and current exemption are established; a proposed change removes the exemption for affected campaigns.
+
+Before: The change may have significant downstream impacts on eligibility and overall decisioning consistency.
+
+After: Removing the exemption would subject the affected campaigns to the applicable Frequency Cap. A customer who has already reached that cap could become ineligible for those campaigns, subject to any remaining exceptions.
+
+### 2. Dev check — dependency versus modification
+Premise: A shared function and caller are confirmed; compatibility has not been checked.
+
+Before: The dependent service must be modified to ensure end-to-end alignment.
+
+After: The service calls the shared function. Check whether the proposed change alters its input or return contract. A caller-side modification is not yet established; if the contract remains compatible, regression testing may be sufficient.
+
+### 3. Coverage — missing evidence
+Premise: Only Online Decision source was available; the BOE implementation was not checked.
+
+Before: No BOE impact was found. Conduct further end-to-end validation.
+
+After: BOE impact remains unverified. This run checked only the Online Decision source and did not obtain the BOE simulation rule implementation or configuration version. It cannot establish whether both use the same condition. Review the BOE source and applicable version before assessing its impact.
+
+### 4. BA check — environment and lifecycle
+Premise: Approval and publication are required; the promotion behaviour of the new configuration is unknown.
+
+Before: Ensure BOE and PROD alignment and business continuity.
+
+After: After a configuration change in BOE, whether PROD uses the new configuration depends on approval and publication. Confirm whether the new configuration is included in Promotion and when it takes effect. PROD support is not yet established.
+
+### 5. QA scenario — observable assertion
+Premise: The proposed behaviour is that the applicable cap blocks eligibility at the threshold, with no remaining exception in this scenario.
+
+Before: Perform regression testing to ensure correct frequency-cap behaviour.
+
+After: Set up an affected campaign and two customers with contact counts one below and at the applicable Frequency Cap. Evaluate eligibility with otherwise identical inputs. Verify that the cap does not exclude the first customer and does exclude the second. This is a proposed assertion, not an executed test result.
+
+### 6. Open question — actionable gap
+Premise: The inclusion of a new field in the Promotion data contract is unknown.
+
+Before: Further confirm data synchronisation and system dependencies.
+
+After: Is the new configuration field included in the BOE-to-PROD Promotion data contract? Check the publication request and the target-side read logic; otherwise its effect in PROD cannot be established.
+
+### 7. Summary — remove repetition without losing scope
+Premise: One online path is confirmed affected; batch behaviour is unresolved.
+
+Before: The analysis comprehensively assessed the impact across the system. The online path is impacted. There may also be batch implications requiring further comprehensive assessment.
+
+After: The change affects the verified online path. Batch impact remains unresolved because its implementation was not available for review.

@@ -1,18 +1,40 @@
 # Prompts
 
-[load_system_prompt](../agents/runtime.py) 先加载 `common.md` 和 `glossary.md`，再按调用场景拼接角色提示词。
+[load_system_prompt()](../agents/runtime.py) 先读 [common.md](common.md) 和 [glossary.md](glossary.md)，提供证据规则、Decision Process Baseline 和术语。在线 Main 还读取 [BOE/PROD 背景](boe-prod-context.md)，用当次证据核对配置、Promotion、模拟与生产执行。
 
-| 文件 | 用途 |
-| --- | --- |
-| [common.md](common.md) · [glossary.md](glossary.md) | 共享证据规则、Decision Process Baseline、系统概览和术语导航 |
-| [main-plan.md](main-plan.md) | 聊天与报告共用的自适应规划、派单和来源核对 |
-| [main-writing.md](main-writing.md) | 在线聊天和报告共用的终稿表达规则，由 Main 随模式提示词加载 |
-| [main-chat.md](main-chat.md) | 对话回复的格式和调查要求 |
-| [main-report.md](main-report.md) | 报告的 Checklist、证据和状态要求。Main 附加 JSON Schema、报告语言与当前模板 |
-| [domain.md](domain.md) · [code.md](code.md) | 两位调查员的搜索策略、原文证据及发现格式 |
+## V1 加载顺序
 
-事实结论需要回到对应页版本或固定提交核对。文档描述与实现存在差异时，Main 按当前源码、配置和实际调用条件判断实现，并引用两侧来源。工具参数或输出变更时，检查使用该工具的角色提示词。 [Agent 职责](../agents/README.md)
+| 调用 | 公共前缀之后的文件 | 用途 |
+| --- | --- | --- |
+| Main Chat | [BOE/PROD](boe-prod-context.md) → [规划](main-plan.md) → [Chat 写作](main-writing-chat.md) → [Chat 交付](main-chat.md) | 英文调查，可按对话语言回复 |
+| 需求标准化 | [BOE/PROD](boe-prod-context.md) → [标准化](main-normalize-requirement.md) | 在线将含中文等非拉丁文字的需求转换为英文。调用无工具，原文供引用与回看 |
+| 英文 Canonical Assessment | [BOE/PROD](boe-prod-context.md) → [规划](main-plan.md) → [Report 写作](main-writing-report.md) → [英文风格](report-style-en.md) → [评估](main-report.md) | 附 Report Schema，使用英文需求与调查指南，形成具体核查与覆盖草稿 |
+| Domain | [业务调查](domain.md) | 用英文术语找 Confluence 原文，返回规则、例外、证据和代码线索 |
+| Code | [代码调查](code.md) | 核对固定提交下的实现、调用、配置和测试 |
+| 英文终稿 | 直接使用已校验评估 | 保留英文 Checklist 与解释 |
+| 中文终稿 | [Report 写作](main-writing-report.md) → [中文风格](report-style-zh.md) → [字段映射](main-report-localize.md) | 无工具调用，只接收可翻译的说明字段。程序合并结果 |
+
+英文评估阶段接收 `investigation_guidelines` 和资料快照。21 条指南用于规划和补查。Main 在 `checklist_assessment.modules[].checks` 提交独立问题，并在 `coverage` 记录实际覆盖与缺口。终稿按提交语言呈现已校验结果。离线中文样例匹配内置需求，报告说明由样例代码提供。 [动态 Checklist 规格](../../docs/specs/v1/dynamic-checklist.md) · [离线样例](../reports/demo.py)
 
 ## 终稿表达规则
 
-`main-writing.md` 参考 Humanizer 4.0.0，为 DHub 编写。本地 Markdown 随项目部署，由现有模型网关接收。规则集中在结论先行、适用条件和影响、具体证据缺口，以及删去套话和重复。上游的标题大小写、英文标点和文件改稿流程只作为参考。聊天按需组织 Markdown，报告在 JSON Schema 内改善描述字段。 [Humanizer 4.0.0 源文](https://github.com/blader/humanizer/blob/a32f24407364c74c812b43c15926d638bee1e072/SKILL.md) · [MIT 许可，Siqi Chen](https://github.com/blader/humanizer/blob/a32f24407364c74c812b43c15926d638bee1e072/LICENSE)
+Chat 说明与问题直接相关的结论和条件，使用 6 组中英文写作示例。Report 先用共享原则写清因果、适用范围、证据缺口和 BA、Dev、QA 的核查动作，再按语言组织正文。两种 Report 风格各提供 7 组配对示例。实际业务判断来自本次读到的原文。旧版 [main-writing.md](main-writing.md) 保留作对照。 [Humanizer 4.0.0](https://github.com/blader/humanizer/blob/a32f24407364c74c812b43c15926d638bee1e072/SKILL.md) · [MIT 许可，Siqi Chen](https://github.com/blader/humanizer/blob/a32f24407364c74c812b43c15926d638bee1e072/LICENSE)
+
+修改角色指令时，用模拟网关核对实际加载顺序、工具权限和字段。修改写作规则时，用同一份英文评估对照中英文报告的条件、例外和覆盖。 [V1 验收](../../docs/validation/v1-acceptance.md)
+
+## 七领域 Specialist（提示词草案，尚未接入运行时）
+
+以下提示词来自 2026-12-03 的 Checklist 草案，有 51 个待核对的项目。技术锚点用于查找后续证据，核查 ID 需要与内网原始 Checklist 对照。
+
+| 草案文件 | 核查范围 | 数量 |
+| --- | --- | --- |
+| [specialist-common.md](specialist-common.md) | 专家共享的调查、证据及中间输出 | — |
+| [specialist-01-shared-config.md](specialist-01-shared-config.md) | 公共配置与资产引用 | 9 |
+| [specialist-02-lifecycle-sync.md](specialist-02-lifecycle-sync.md) | 活动生命周期、版本及跨环境同步 | 8 |
+| [specialist-03-batch-events.md](specialist-03-batch-events.md) | 批处理及实时事件 | 8 |
+| [specialist-04-boe-simulation.md](specialist-04-boe-simulation.md) | BOE 模拟、客群洞察及 SQL 导出 | 9 |
+| [specialist-05-decision-kernel.md](specialist-05-decision-kernel.md) | 决策引擎核心流水线 | 8 |
+| [specialist-06-audit-contracts.md](specialist-06-audit-contracts.md) | 审计历史与数据契约 | 5 |
+| [specialist-07-release-operations.md](specialist-07-release-operations.md) | 环境、SLA、降级及上线 | 4 |
+
+V2 候选设计让每个 Specialist 读取公共指令、自己的领域文件和所需的 BOE/PROD 背景。领域数量、调度和 Chat 的调用方式待核对真实组件、配置和案例后确定。中间结果按 V2 契约校验，再映射到评审材料。V1 当前使用独立的 [报告模板](../reports/checklist_template.json)。 [V2 调查编排](../../docs/specs/v2/orchestration.md) · [V2 契约](../../docs/specs/v2/contracts.md) · [V2 验收](../../docs/validation/v2-acceptance.md)

@@ -5,6 +5,7 @@ from typing import Literal
 
 from ..sources.repositories import CODE_EXTENSIONS, parse_glob
 from ..sources.utils import SourceError, relative_path
+from .utils.language import require_english_query
 from .utils.paging import bounded_size, search_page
 
 
@@ -22,7 +23,8 @@ def search_code(
 
     Pass query or queries. A line may match any of up to eight queries and is returned once.
     literal mode matches text case-insensitively. identifier mode also tries snake_case
-    and camel/Pascal case forms. Read matching source lines before citing them.
+    and camel/Pascal case forms. Use English prose or exact identifiers in identifier mode.
+    Read matching source lines before citing them.
     """
     requested = ([query] if query is not None else []) + (queries or [])
     if not 1 <= len(requested) <= MAX_CODE_QUERIES:
@@ -35,6 +37,8 @@ def search_code(
     if mode not in {"literal", "identifier"}:
         raise SourceError("invalid_search_mode", "Use literal or identifier search mode.")
     original_terms = list(dict.fromkeys(term.strip() for term in requested))
+    for term in original_terms:
+        require_english_query(term, code=True, identifier=mode == "identifier")
     terms = original_terms if mode == "literal" else list(dict.fromkeys(
         variant for term in original_terms for variant in _identifier_terms(term)
     ))
