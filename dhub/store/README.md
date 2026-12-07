@@ -12,4 +12,4 @@
 
 `finish_run()` 在同一事务写入报告、终态和 `run.finished`。服务重启时，仍排队或执行中的旧运行会标记为中断。刷新页面后，浏览器按 `run_id` 取报告，并用事件游标重放计划和 Trace。
 
-V1 在同一个报告 JSON 保存英文 `canonical_assessment`、展示字段和共用的 `evidence`。旧库缺少 `locale` 列时自动添加，原报告仍按保存内容读取。前端通过 `language_policy` 区分新版语言规则与旧报告。调整存储或事件字段时，核对旧库升级、分页和流式回放。 [API 与 Trace](../../docs/api-ui-trace.md) · [报告字段](../reports/README.md)
+V1 在同一个报告 JSON 保存英文 `canonical_assessment`、展示字段和共用的 `evidence`。旧库缺少 `locale` 列时自动添加，原报告仍按保存内容读取。前端通过 `language_policy` 区分新版语言规则与旧报告。调整存储或事件字段时，核对旧库升级、分页和流式回放。 [API 与 Trace](../../docs/contracts/api-ui-trace.md) · [报告字段](../reports/README.md)

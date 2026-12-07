@@ -2,7 +2,7 @@
 
 > 设计规格 / Target behaviour · 2026-11-26
 >
-> 第 1–5 节记录调查设计与 Frequency Cap 示例，第 6 节对照当前 V1 源码。 [工具契约](expected-tools.md) · [版本路线图](README.md#版本路线图) · [V0 需求](poc-requirements.md)
+> 第 1–5 节记录调查设计与 Frequency Cap 示例，第 6 节对照当前 V1 源码。 [工具契约](../contracts/expected-tools.md) · [版本路线图](../README.md#版本路线图) · [V0 需求](../specs/v0/poc-requirements.md)
 
 ## 1. 目的与输入输出
 
@@ -36,11 +36,11 @@ Cross-layer Process Impact Analysis 是 Main Agent 的综合能力，不是第�
 | P5 Final Arbitration & Fatigue Management | 14–20 | UCG、Gradual Rollout、排序、冲突解决、Step 18 Frequency Cap、Quiet Time、Channel Limit、Mobile Slot Suppression |
 | P6 Delivery | 21 | 推送选定的 Campaign |
 
-例如，算分在 P3，按分数排序在 P5。CEH Eligibility 的实际接入位置需要文档或源码证据。当前共享提示词提供了 [六阶段基线](../dhub/prompts/common.md#decision-process-baseline)、系统概览和业务术语，细节以原文核对为准。
+例如，算分在 P3，按分数排序在 P5。CEH Eligibility 的实际接入位置需要文档或源码证据。当前共享提示词提供了 [六阶段基线](../../dhub/prompts/common.md#decision-process-baseline)、系统概览和业务术语，细节以原文核对为准。
 
 ## 3. Expected Workflow
 
-![一次从业务规则切入的影响分析。Main 规划并派 Domain，收到发现后派 Code。关键证据有缺口时继续调查，最后输出影响报告。](diagrams/expected-workflow.svg)
+![一次从业务规则切入的影响分析。Main 规划并派 Domain，收到发现后派 Code。关键证据有缺口时继续调查，最后输出影响报告。](../diagrams/expected-workflow.svg)
 
 图中展示了从业务规则切入的一种路径。在线运行时，Main 根据问题决定调查顺序，并在每次拿到发现后判断是否继续派单。右侧虚线表示补查发现回到 Main，可在预算内重复。
 
@@ -95,7 +95,7 @@ Main 在派单的 `question` 中写明英文问题。Code Investigator 同时接
 
 Main 在本次运行内从需求追溯到规则、流程步骤和实现，再核对实现如何影响调用方、配置、测试和下游行为。
 
-![跨层影响关系。需求关联业务规则与例外，规则映射到决策步骤及代码实现，源码把调查引向调用方和共享依赖、配置与已有测试。调用关系还可能影响下游行为。](diagrams/impact-evidence.svg)
+![跨层影响关系。需求关联业务规则与例外，规则映射到决策步骤及代码实现，源码把调查引向调用方和共享依赖、配置与已有测试。调用关系还可能影响下游行为。](../diagrams/impact-evidence.svg)
 
 每条关系都需要说明为什么相关、适用什么范围、由什么证据支持。单纯的流程先后顺序或 CodeGraph 邻接关系不能直接证明下游代码必须修改。
 
@@ -178,17 +178,17 @@ Domain / Code 的每条事实应携带 evidence_ids。Graph State 或单次运�
 | Outbound Marketing，超额 | 拦截 | 拦截 |
 | Inbound Mandatory，豁免开启，超额 | 放行 | 放行 |
 
-合成案例读到原文时会确认 P5 Step 18 与豁免规则，并把配置、测试和下游影响列为潜在项。其他英文离线需求只做基础检索。不能标准化的中文离线需求返回覆盖限制。真实项目行为以指定版本的内网资料为准。 [PoC 验收](poc-acceptance.md) · [演示报告](../dhub/reports/demo.py)
+合成案例读到原文时会确认 P5 Step 18 与豁免规则，并把配置、测试和下游影响列为潜在项。其他英文离线需求只做基础检索。不能标准化的中文离线需求返回覆盖限制。真实项目行为以指定版本的内网资料为准。 [PoC 验收](../validation/v0-acceptance.md) · [演示报告](../../dhub/reports/demo.py)
 
 ## 6. Workflow 与当前实现的边界
 
 ### 6.1 LangGraph 节点与实际交接
 
-![V1 在线流程。分析和 Chat 每次绑定资料快照，共享英文调查循环。分析校验英文评估后呈现报告，Chat 交付本轮回复和证据。](diagrams/current-workflow.svg)
+![V1 在线流程。分析和 Chat 每次绑定资料快照，共享英文调查循环。分析校验英文评估后呈现报告，Chat 交付本轮回复和证据。](../diagrams/current-workflow.svg)
 
-`analyzer` 建立单次快照与运行时。分析按需标准化需求后进入 Main，Chat 带当前问题和历史进入 Main。在线的两条路径都走 `_run_online()` 的 `main` 和 `delegate` 节点。离线演示按固定路径调用相同的资料工具。 [运行入口](../dhub/analyzer.py) · [Main](../dhub/agents/main.py) · [模块依赖图](../dhub/README.md#当前-v1-架构)
+`analyzer` 建立单次快照与运行时。分析按需标准化需求后进入 Main，Chat 带当前问题和历史进入 Main。在线的两条路径都走 `_run_online()` 的 `main` 和 `delegate` 节点。离线演示按固定路径调用相同的资料工具。 [运行入口](../../dhub/analyzer.py) · [Main](../../dhub/agents/main.py) · [模块依赖图](../../dhub/README.md#当前-v1-架构)
 
-项目模式按已配置来源判断覆盖。Decision Process 调查优先使用 `decision-engine-instant-decision-svc` 的 `dev` 分支快照。缺少已配置来源或匹配的索引时，报告说明缺口。 [analyzer.py](../dhub/analyzer.py) · [配置解析](../dhub/config/settings.py)
+项目模式按已配置来源判断覆盖。Decision Process 调查优先使用 `decision-engine-instant-decision-svc` 的 `dev` 分支快照。缺少已配置来源或匹配的索引时，报告说明缺口。 [analyzer.py](../../dhub/analyzer.py) · [配置解析](../../dhub/config/settings.py)
 
 | 环节 | V1 节点或函数 | 实际交接 |
 | --- | --- | --- |
@@ -199,7 +199,7 @@ Domain / Code 的每条事实应携带 evidence_ids。Graph State 或单次运�
 | 继续调查 | `delegate` → `main` | 将 findings 和新证据追加到主 Agent 的工具结果，继续判断是否补查 |
 | 校验并交付 | `main` → `END`。分析执行 `ground_report()` 和 `render_assessment()` | Chat 交付回复。分析校验英文评估，再按提交语言呈现说明。模型的英文草稿可修复一次 |
 
-离线样例按固定顺序调查，并从首次 Code 调查保存的结果接着翻页。真实资料上的发现和报告质量仍需项目联调验证。 [Main](../dhub/agents/main.py) · [Domain](../dhub/agents/domain.py) · [Code](../dhub/agents/code.py)
+离线样例按固定顺序调查，并从首次 Code 调查保存的结果接着翻页。真实资料上的发现和报告质量仍需项目联调验证。 [Main](../../dhub/agents/main.py) · [Domain](../../dhub/agents/domain.py) · [Code](../../dhub/agents/code.py)
 
 ### 6.2 从网页请求到报告
 
@@ -218,13 +218,13 @@ GET /api/runs/{run_id}/events?after_seq={n}   → 分页读取同一事件序列
 POST /api/chat/stream                       → 当前轮调查事件、计划版本和回复
 ```
 
-FastAPI 用同一个工作线程处理分析和聊天。分析事件写入 SQLite，按游标重放。Chat 页面收到本轮事件、证据和回复，浏览器保存会话。在线网关逐次返回完整模型结果，页面的 NDJSON 来自应用的调查事件。 [Web 与 Trace 契约](api-ui-trace.md)
+FastAPI 用同一个工作线程处理分析和聊天。分析事件写入 SQLite，按游标重放。Chat 页面收到本轮事件、证据和回复，浏览器保存会话。在线网关逐次返回完整模型结果，页面的 NDJSON 来自应用的调查事件。 [Web 与 Trace 契约](../contracts/api-ui-trace.md)
 
 ### 6.3 State、Runtime 与证据校验
 
-- `MainTurn` 是 LangGraph 的消息与输出状态。调查还在同次运行的 `State` 中积累两侧 findings 和最新计划。 [Main 规划提示词](../dhub/prompts/main-plan.md)
+- `MainTurn` 是 LangGraph 的消息与输出状态。调查还在同次运行的 `State` 中积累两侧 findings 和最新计划。 [Main 规划提示词](../../dhub/prompts/main-plan.md)
 - **AgentRuntime** 保存单次运行的快照、证据、资料工具计数、截止时间、限制说明和 Trace。Investigator 按白名单执行工具，将 `role=tool` 结果送回模型。到时停止派单，尚未返回的外部结果丢弃。适配器可设置自己的请求超时以及时释放连接。
 - **Report** 由 Pydantic 校验。现有支持状态为 `supported`、`partially_supported`、`change_required` 或 `unknown`。影响项的 `kind` 对应流程、规则、代码、配置、测试、下游或冲突，`effect` 表示直接变更、间接影响或需核实，`status` 表示已确认、潜在或未知。`related_item_ids` 记录本次报告内的关联，回归场景保留 `given`、`before`、`proposed` 和证据引用。
 - **ground_report** 去掉未知证据 ID 和无效关联。没有有效引用的现有支持或确认项降为 `unknown`，无证据的场景清空 `before`。当前校验的范围是引用能否定位，引用是否支持具体结论仍需核对原文。超时、缺资料等限制随报告返回。
 
-英文评估保存在 `report.canonical_assessment`，外层字段用于呈现。中文生成只接收允许翻译的解释字段，证据和核查结果来自同一份评估。中文终稿失败时保留可用的英文报告。 [报告模块](../dhub/reports/README.md) · [角色实现](../dhub/agents/README.md)
+英文评估保存在 `report.canonical_assessment`，外层字段用于呈现。中文生成只接收允许翻译的解释字段，证据和核查结果来自同一份评估。中文终稿失败时保留可用的英文报告。 [报告模块](../../dhub/reports/README.md) · [角色实现](../../dhub/agents/README.md)

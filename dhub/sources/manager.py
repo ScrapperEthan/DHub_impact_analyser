@@ -6,6 +6,7 @@ import logging
 from pathlib import Path
 from time import monotonic
 
+from ..config.settings import DEFAULT_CODE_READ_MAX_CHARS
 from ..tools.code import CodeTools
 from ..tools.domain import DomainTools
 from .codegraph import BoundCodeGraphAdapter, CodeGraphAdapter, DemoCodeGraph
@@ -26,6 +27,7 @@ class Sources:
         repositories: list[dict] | None = None,
         codegraph: CodeGraphAdapter | BoundCodeGraphAdapter | None = None,
         deadline: float | None = None,
+        code_read_max_chars: int = DEFAULT_CODE_READ_MAX_CHARS,
     ):
         if data_mode not in {"demo", "project"}:
             raise ValueError("data_mode must be demo or project")
@@ -60,7 +62,7 @@ class Sources:
         self.codegraph = DemoCodeGraph(self.repositories) if data_mode == "demo" else codegraph
         self.domain = DomainTools(self.knowledge)
         start = monotonic()
-        self.code = CodeTools(self.repositories, self.codegraph)
+        self.code = CodeTools(self.repositories, self.codegraph, code_read_max_chars=code_read_max_chars)
         for repo_id, error in self.code.graph.errors.items():
             log.info("CodeGraph unavailable for %s: %s (%s)", repo_id, error.code, error)
         log.info("CodeGraph index lookup: %d indexes bound, %.2f s", len(self.code.graph.indexes), monotonic() - start)

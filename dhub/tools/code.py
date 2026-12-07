@@ -16,7 +16,11 @@ from .registry import ToolDefinition, build_toolset, define_tool
 class CodeTools:
     def __init__(
         self, repositories: dict[str, Repository], codegraph: CodeGraphAdapter | BoundCodeGraphAdapter | None,
+        *, code_read_max_chars: int = MAX_CODE_READ_CHARS,
     ):
+        if type(code_read_max_chars) is not int or code_read_max_chars < 1:
+            raise ValueError("code_read_max_chars must be a positive integer")
+        self.code_read_max_chars = code_read_max_chars
         self.repositories = repositories
         self.graph = CodeGraphSession(codegraph, repositories)
         self.graph_results = self.graph.results
@@ -35,6 +39,8 @@ class CodeTools:
             define_tool(self.list_files, trace_fields=list_tool.TRACE_FIELDS),
             define_tool(
                 self.read_file, trace_fields=read_tool.TRACE_FIELDS, evidence_factory=read_tool.code_evidence,
+                args_schema=read_tool.read_file_args(self.code_read_max_chars),
+                description=read_tool.read_file_description(self.code_read_max_chars),
             ),
             define_tool(
                 self.codegraph_explore, args_schema=explore_tool.GraphExploreArgs, trace_fields=explore_tool.TRACE_FIELDS,

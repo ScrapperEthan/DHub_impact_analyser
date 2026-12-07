@@ -21,7 +21,7 @@ Business 或 Developer 输入一条拟议变更，系统调查它会影响 DHub 
 | **Domain Knowledge Investigator** | Confluence 在什么范围、什么版本中定义了哪些规则、例外和决策步骤？后续 Feature Drop 有无相关变更或不同表述？ | 向主 Agent 交付业务发现、原文证据、代码搜索线索和知识缺口 |
 | **Code Investigator** | 项目仓库的指定提交如何实现这些规则？涉及哪些调用方、共享逻辑、配置和现有测试？ | 向主 Agent 交付实现发现、代码证据、依赖关系和待验证项 |
 
-主 Agent 持有 Decision Process Baseline、系统概览和术语表。两位 Investigator 可以在同一次运行内多次搜索和阅读，主 Agent 根据证据缺口在预算内继续派单。三位 Agent 随同一个后端进程运行，分别拥有任务、输出和 Trace 身份。[Agent 职责、工具和知识准备](agent-spec.md)
+主 Agent 持有 Decision Process Baseline、系统概览和术语表。两位 Investigator 可以在同一次运行内多次搜索和阅读，主 Agent 根据证据缺口在预算内继续派单。三位 Agent 随同一个后端进程运行，分别拥有任务、输出和 Trace 身份。[Agent 职责、工具和知识准备](../../architecture/agent-spec.md)
 
 ## DHub 资料与决策基线
 
@@ -53,17 +53,17 @@ DHub 即 DecisionHub，已有资料描述了一套从候选 Campaign 到选定�
 | 自适应规划 | 聊天与分析可以直接答复、隐式调查或创建显式计划。调查发现可触发规划和补查，用户在运行中能看到步骤与计划版本 |
 | 资料缺失时运行 | 有可用结果时交付部分报告，明确标出资料缺失、工具超时或覆盖不足。演示语料有独立的运行标记 |
 
-**V0 的目标是开发前的只读影响分析。** 输出中的预期行为来自需求与证据推断。V1 复用 V0 调查流程，交付 Checklist 和中英文切换。V2 评估领域专家架构。Topic Wiki、混合检索和图覆盖优化按真实样例暴露的问题评估。持久化业务技术关联、Domain Knowledge Graph、跨服务依赖自动识别及 Synthetic Persona 前后对比留在后续候选。 [V1 报告规格](specs/v1/README.md) · [V2 领域专家架构](specs/v2/README.md)
+**V0 的目标是开发前的只读影响分析。** 输出中的预期行为来自需求与证据推断。V1 复用 V0 调查流程，交付 Checklist 和中英文切换。V2 评估领域专家架构。Topic Wiki、混合检索和图覆盖优化按真实样例暴露的问题评估。持久化业务技术关联、Domain Knowledge Graph、跨服务依赖自动识别及 Synthetic Persona 前后对比留在后续候选。 [V1 报告规格](../v1/README.md) · [V2 领域专家架构](../v2/README.md)
 
 ## 本轮实现选择
 
-- **知识检索**使用带来源元数据的 Markdown、轻量目录和关键词检索。目录和少量术语别名提供导航，Investigator 通过多轮检索和原文阅读补齐证据。后续检索优化可沿用同一工具接口。 [检索候选](expected-tools.md#25-后续候选--hybrid-rag)
+- **知识检索**使用带来源元数据的 Markdown、轻量目录和关键词检索。目录和少量术语别名提供导航，Investigator 通过多轮检索和原文阅读补齐证据。后续检索优化可沿用同一工具接口。 [检索候选](../../contracts/expected-tools.md#25-后续候选--hybrid-rag)
 - **分析后端**使用 Python、FastAPI、LangChain 工具和 LangGraph 状态图。聊天与影响分析共用主 Agent，LangGraph 管理派单回流和输出校验。具体模型与接入地址从运行环境配置。[LangGraph Graph API](https://docs.langchain.com/oss/python/langgraph/graph-api)
-- **前端**提供聊天和分析页面，流式更新调查步骤与计划。SQLite 保存分析结果及事件，支持本地回放。 [API、页面和 Trace](api-ui-trace.md)
+- **前端**提供聊天和分析页面，流式更新调查步骤与计划。SQLite 保存分析结果及事件，支持本地回放。 [API、页面和 Trace](../../contracts/api-ui-trace.md)
 
 ## 联调输入
 
-以下是 V0 联调所需的资料与接口，不是未完成任务列表。已有接入、待确认事项和实际验证结果统一记录在 [Current Status](current-status.md#2-内网联调状态)。
+以下是 V0 联调所需的资料与接口，不是未完成任务列表。已有接入、待确认事项和实际验证结果统一记录在 [Current Status](../../current-status.md#2-内网联调状态)。
 
 | 输入 | 用途 |
 | --- | --- |
@@ -73,4 +73,4 @@ DHub 即 DecisionHub，已有资料描述了一套从候选 Campaign 到选定�
 | 模型端点与项目可使用的模型 | 在授权环境中执行实际工具调用分析 |
 | 至少一条经 BA 或 Developer 核对的历史需求及其影响 | 评估真实业务召回和引用准确性 |
 
-演示可先使用可辨识的合成语料，并从同一 UI 跑通三位 Agent。数据和工具接入可用后，再按同一契约切换到项目语料。[演示场景与验收](poc-acceptance.md)
+演示可先使用可辨识的合成语料，并从同一 UI 跑通三位 Agent。数据和工具接入可用后，再按同一契约切换到项目语料。[演示场景与验收](../../validation/v0-acceptance.md)

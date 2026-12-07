@@ -12,7 +12,9 @@
 
 Confluence 工具用英文关键词检索。收到 `english_query_required` 时，以英文术语重试。报告、Chat 和离线调查调用同一工具入口。代码与 CodeGraph 查询保留真实标识符，读原文继续使用来源给出的页、版本、章节或路径。语言检查见 [language.py](utils/language.py)。
 
-搜索和图查询提供调查线索。要引用内容，先用 `read_document` 或 `read_file` 打开原文。`evidence_factory` 提供来源字段，[AgentRuntime](../agents/runtime.py) 生成 `evidence_id`，记录对应 `tool_span_id`，并在显式任务下关联 `task_id`。各工具的 `TRACE_FIELDS` 决定哪些调用参数进入 Trace。 [结果与引用契约](../../docs/expected-tools.md)
+搜索和图查询提供调查线索。要引用内容，先用 `read_document` 或 `read_file` 打开原文。`evidence_factory` 提供来源字段，[AgentRuntime](../agents/runtime.py) 生成 `evidence_id`，记录对应 `tool_span_id`，并在显式任务下关联 `task_id`。各工具的 `TRACE_FIELDS` 决定哪些调用参数进入 Trace。
+
+`read_file` 的 `max_chars` 上限由 `Settings.code_read_max_chars` 提供，默认 10000。每次运行创建 `CodeTools` 时，用该值动态生成参数 Schema（`minimum=1`、`maximum=配置值`、默认值为配置值）和工具描述；实际读取也使用同一上限。修改配置后需重启服务，新运行会按新配置注册工具。超限返回 `invalid_read_size`，错误提示带实际上限，供 Investigator 调整窗口后重试。 [配置说明](../config/README.md) · [结果与引用契约](../../docs/contracts/expected-tools.md)
 
 ## 添加或修改工具
 

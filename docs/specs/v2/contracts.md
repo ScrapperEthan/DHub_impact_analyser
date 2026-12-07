@@ -1,6 +1,6 @@
 # V2 数据与交付契约
 
-本规格描述 V2 的候选调查交接和覆盖扩展。报告沿用 V1 的章节、证据关联和双语契约。 [V1 报告规格](../v1/README.md) · [V1 语言切换](../v1/language.md) · [V0 API、页面和 Trace](../../api-ui-trace.md)
+本规格描述 V2 的候选调查交接和覆盖扩展。报告沿用 V1 的章节、证据关联和双语契约。 [V1 报告规格](../v1/README.md) · [V1 语言切换](../v1/language.md) · [V0 API、页面和 Trace](../../contracts/api-ui-trace.md)
 
 ## 任务、发现和核查
 

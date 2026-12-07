@@ -36,6 +36,7 @@ def _prepare_sources(settings: Settings, deadline: float) -> tuple[Sources, dict
         repositories=settings.repositories,
         codegraph=codegraph,
         deadline=deadline,
+        code_read_max_chars=settings.code_read_max_chars,
     )
     return sources, sources.snapshot()
 

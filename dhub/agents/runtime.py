@@ -42,6 +42,7 @@ DEFAULT_HINT = "Adjust the arguments or use another source tool, or record the g
 RECOVERY_HINTS = {
     "english_query_required": "Rephrase the query using English glossary terms and retry. Keep exact code identifiers.",
     "invalid_arguments": "Correct the arguments against the tool schema and retry once.",
+    "invalid_read_size": "Use the max_chars range in the error message or omit max_chars. Read a narrower line range and use the returned continuation offsets for larger files.",
     "invalid_path": "Use a repository-relative path from search_code or list_files.",
     "file_not_found": "Find the path with list_files or search_code before reading.",
     "document_not_found": "Use page_id and version from list_documents or search_documents.",
@@ -363,11 +364,18 @@ class AgentRuntime:
                 self.note(TIME_LIMIT)
             error_code, error_summary, status = "timeout", "The tool call timed out.", "timeout"
         except ValidationError as exc:
-            details = ". ".join(
-                f"{'.'.join(map(str, problem['loc']))}: {problem['msg']}"
-                for problem in exc.errors(include_input=False, include_context=False, include_url=False)[:3]
-            )
-            error_code, error_summary, status = "invalid_arguments", self.safe_text(details, 240), "failed"
+            problems = exc.errors(include_input=False, include_context=False, include_url=False)
+            if name == "read_file" and problems and all(problem["loc"] == ("max_chars",) for problem in problems):
+                maximum = definition.tool.args["max_chars"]["maximum"]
+                error_code = "invalid_read_size"
+                error_summary = f"Use max_chars between 1 and {maximum}."
+            else:
+                details = ". ".join(
+                    f"{'.'.join(map(str, problem['loc']))}: {problem['msg']}"
+                    for problem in problems[:3]
+                )
+                error_code, error_summary = "invalid_arguments", self.safe_text(details, 240)
+            status = "failed"
         except (TypeError, ValueError):
             error_code, error_summary, status = "invalid_arguments", "The tool received invalid arguments.", "failed"
         except Exception as exc:

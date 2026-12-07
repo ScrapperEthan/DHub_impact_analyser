@@ -1,6 +1,6 @@
 # DHub PoC API 页面和 Trace
 
-V1 沿用运行及事件接口。请求中的 `locale` 选择报告说明语言，新报告保存英文 Checklist 与已校验的英文评估。 [V1 报告字段](specs/v1/README.md#报告数据契约) · [语言与历史回放](specs/v1/language.md#4-界面切换与兼容)
+V1 沿用运行及事件接口。请求中的 `locale` 选择报告说明语言，新报告保存英文 Checklist 与已校验的英文评估。 [V1 报告字段](../specs/v1/README.md#报告数据契约) · [语言与历史回放](../specs/v1/language.md#4-界面切换与兼容)
 
 ## 最小运行服务
 
@@ -47,7 +47,7 @@ FastAPI 接收需求并运行 LangGraph。单进程后台执行分析，SQLite �
 
 `kind` 可为 `process`、`business_rule`、`code`、`configuration`、`test`、`downstream` 或 `conflict`。`effect` 可为 `direct_change`（拟议变更直接触及）、`indirect_effect`（输入输出或依赖可能受影响）或 `verify`（需要进一步核对）。影响项的 `status` 可为 `confirmed`、`potential` 或 `unknown`。`confirmed` 表示该影响有当前资料支持，拟议行为以预期表述。`potential` 写明推断和条件，`unknown` 写清所缺证据。已确认的影响和现有能力判断须有能够打开或定位的证据。
 
-动态 Checklist 的 `modules[]` 始终有七个 Domain。每个 Domain 有 `checks`、`coverage`、`check_count`（实际条数）和 `reviewed_count`（已核查条数）。`coverage` 保存范围、结论、缺口、证据、调查跨度和 `unreviewed_roles`，可在零核查项时记录实际调查。`unknown` 配合 `assessment_stage` 的 `reviewed` 或 `unassessed` 分别显示 Unverified 或 Not checked。 [动态 Checklist 规格](specs/v1/dynamic-checklist.md)
+动态 Checklist 的 `modules[]` 始终有七个 Domain。每个 Domain 有 `checks`、`coverage`、`check_count`（实际条数）和 `reviewed_count`（已核查条数）。`coverage` 保存范围、结论、缺口、证据、调查跨度和 `unreviewed_roles`，可在零核查项时记录实际调查。`unknown` 配合 `assessment_stage` 的 `reviewed` 或 `unassessed` 分别显示 Unverified 或 Not checked。 [动态 Checklist 规格](../specs/v1/dynamic-checklist.md)
 
 每条证据包含 `evidence_id`、`source_type`、`excerpt` 和 `tool_span_id`。证据 ID 在运行内唯一，`tool_span_id` 指向实际返回该证据的工具调用。由显式任务派单收集的证据还带有 `task_id`。来源定位如下。
 

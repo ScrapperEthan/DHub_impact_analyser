@@ -19,4 +19,4 @@
 
 ## 桌面端与真实内网
 
-桌面端用中英文提交同一类请求，核对英文问题、角色分组、空领域、报告计数、证据及 Trace 跳转，并回放旧报告。内网验收使用真实 Confluence、固定 Git 提交、匹配索引与网关，复核核查粒度、漏项、结论和中文语义。 [V1 验收](../docs/validation/v1-acceptance.md) · [内网交接](../docs/intranet-poc-handoff.md) · [验证记录](../docs/current-status.md)
+桌面端用中英文提交同一类请求，核对英文问题、角色分组、空领域、报告计数、证据及 Trace 跳转，并回放旧报告。内网验收使用真实 Confluence、固定 Git 提交、匹配索引与网关，复核核查粒度、漏项、结论和中文语义。 [V1 验收](../docs/validation/v1-acceptance.md) · [内网交接](../docs/deployment/intranet-poc-handoff.md) · [验证记录](../docs/current-status.md)

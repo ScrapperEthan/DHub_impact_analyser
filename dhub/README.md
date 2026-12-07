@@ -6,7 +6,7 @@
 
 ![DHub 模块依赖图。FastAPI 分别连接调查入口和 SQLite。调查入口组装当前请求的资料快照，Main 通过按角色分配的工具读取来源，并调用模型、提示词和报告模块。](../docs/diagrams/architecture.svg)
 
-[查看架构 SVG](../docs/diagrams/architecture.svg) · [查看运行流程](../docs/expected-workflow.md#6-workflow-与当前实现的边界) · [本地与内网进度](../docs/current-status.md)
+[查看架构 SVG](../docs/diagrams/architecture.svg) · [查看运行流程](../docs/architecture/expected-workflow.md#6-workflow-与当前实现的边界) · [本地与内网进度](../docs/current-status.md)
 
 ## 一条请求如何交付
 
@@ -33,4 +33,4 @@
 
 ## 从报告追到原文
 
-在报告中点击 `Evidence E1` 等链接，检查页版本与章节，或仓库 SHA 与行号。再打开 **View Tool Call**，核对实际的读取参数和返回。如果该工具调用带有 `task_id`，可回到计划查看它在核查什么。缺少证据时，打开调查覆盖与待澄清问题，再从 Trace 区分零命中、截断和来源不可用。 [API 与 Trace](../docs/api-ui-trace.md) · [本地验证](../tests/README.md)
+在报告中点击 `Evidence E1` 等链接，检查页版本与章节，或仓库 SHA 与行号。再打开 **View Tool Call**，核对实际的读取参数和返回。如果该工具调用带有 `task_id`，可回到计划查看它在核查什么。缺少证据时，打开调查覆盖与待澄清问题，再从 Trace 区分零命中、截断和来源不可用。 [API 与 Trace](../docs/contracts/api-ui-trace.md) · [本地验证](../tests/README.md)

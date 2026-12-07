@@ -23,7 +23,7 @@ V2 的候选方案是在 V1 调查流程中加入领域专家。专家按领域�
 | 项目联调基线为 `decision-engine-instant-decision-svc` 的 `dev` 与已导出的 Confluence 原文，现有配置支持仓库列表 | 按组件及环境记录实际资料覆盖。从已授权并验证过的来源扩展，报告将单服务源码的结论限定在指定提交和适用范围 |
 | 搜索、原文回读及 CodeGraph fallback 沿用 V0 | 先验证领域编排的收益。Topic Wiki、Hybrid RAG 与图谱扩展另按真实案例的漏检原因评估 |
 
-当前流程见 [Agent 规格](../../agent-spec.md) 和 [运行流程](../../expected-workflow.md#6-workflow-与当前实现的边界)。下图是 V2 候选架构。
+当前流程见 [Agent 规格](../../architecture/agent-spec.md) 和 [运行流程](../../architecture/expected-workflow.md#6-workflow-与当前实现的边界)。下图是 V2 候选架构。
 
 ```mermaid
 flowchart LR

@@ -1,36 +1,36 @@
 # DHub PoC Agent 职责和工具
 
-在线聊天和影响分析共用 Main Agent 和 LangGraph 调度。两个 Investigator 各有模型上下文、只读工具白名单和 Trace 身份，工具执行与证据登记由 `AgentRuntime` 负责。 [Expected Workflow](expected-workflow.md) · [Expected Tools](expected-tools.md)
+在线聊天和影响分析共用 Main Agent 和 LangGraph 调度。两个 Investigator 各有模型上下文、只读工具白名单和 Trace 身份，工具执行与证据登记由 `AgentRuntime` 负责。 [Expected Workflow](expected-workflow.md) · [Expected Tools](../contracts/expected-tools.md)
 
-V1 沿用这套调查编排。Main 用英文形成并校验评估，再按报告语言呈现。领域专家是 V2 候选。 [V1 报告规格](specs/v1/README.md) · [V2 领域专家架构](specs/v2/README.md)
+V1 沿用这套调查编排。Main 用英文形成并校验评估，再按报告语言呈现。领域专家是 V2 候选。 [V1 报告规格](../specs/v1/README.md) · [V2 领域专家架构](../specs/v2/README.md)
 
 ## 当前运行流程
 
-`analyzer` 绑定文档和仓库快照，然后由 `MainProcessImpactAnalyser` 启动在线循环。聊天用会话历史回答当前问题，影响分析按证据覆盖要求调查变更。 [运行入口](../dhub/analyzer.py) · [主 Agent](../dhub/agents/main.py)
+`analyzer` 绑定文档和仓库快照，然后由 `MainProcessImpactAnalyser` 启动在线循环。聊天用会话历史回答当前问题，影响分析按证据覆盖要求调查变更。 [运行入口](../../dhub/analyzer.py) · [主 Agent](../../dhub/agents/main.py)
 
-![V1 在线运行。分析与 Chat 共享 Main、Domain、Code 和证据链。分析校验英文评估后呈现报告，Chat 交付本轮回复。](diagrams/current-workflow.svg)
+![V1 在线运行。分析与 Chat 共享 Main、Domain、Code 和证据链。分析校验英文评估后呈现报告，Chat 交付本轮回复。](../diagrams/current-workflow.svg)
 
 ### Adaptive Planning
 
-每次请求从 `plan = null` 开始。Main 可以直接回答、用上下文决定下一次调查，或通过 `update_plan` 发布结构化计划。后续发现可以触发首次发布，也可以调整范围、候选流程步骤和任务状态。每个有效版本包含目标、范围、任务及调整原因，并作为 `plan.updated` 事件发送到页面。计划操作和调查派单都使用现有 LangGraph 的 `main → delegate → main` 循环。 [计划结构](expected-tools.md#12-update_plan) · [事件契约](api-ui-trace.md#调查计划事件)
+每次请求从 `plan = null` 开始。Main 可以直接回答、用上下文决定下一次调查，或通过 `update_plan` 发布结构化计划。后续发现可以触发首次发布，也可以调整范围、候选流程步骤和任务状态。每个有效版本包含目标、范围、任务及调整原因，并作为 `plan.updated` 事件发送到页面。计划操作和调查派单都使用现有 LangGraph 的 `main → delegate → main` 循环。 [计划结构](../contracts/expected-tools.md#12-update_plan) · [事件契约](../contracts/api-ui-trace.md#调查计划事件)
 
 Main 从工具结果读取最新版本。准备结束时，可以再检查一次开放任务并决定是否补查。最终仍开放的任务标为 `blocked`，缺口进入报告的 `open_questions` 或聊天回复。明确跳过的任务保留公开原因。
 
 ### 多轮调查和交接
 
-`main` 在英文 `question` 中给出范围、已知发现和待核实问题。显式计划中的派单还需附上 `task_id`。Investigator 收到英文调查请求、快照、已有 findings 和当前计划。运行时把实际读取的证据绑定到任务，并在计划快照中发布 `evidence_ids`。 [共享规划指令](../dhub/prompts/main-plan.md)
+`main` 在英文 `question` 中给出范围、已知发现和待核实问题。显式计划中的派单还需附上 `task_id`。Investigator 收到英文调查请求、快照、已有 findings 和当前计划。运行时把实际读取的证据绑定到任务，并在计划快照中发布 `evidence_ids`。 [共享规划指令](../../dhub/prompts/main-plan.md)
 
 调查结果带着本次新登记的证据返回 `main`。例如，Main 可根据频控规则写出代码任务，调查 `should_allow_campaign` 的 Outbound 分支和 Inbound 调用。发现适用范围仍有缺口时，再派 Domain 核对例外。两种任务模式都可以重复派单。
 
-Chat 按对话语言回复。分析草稿经 Pydantic 校验，失败时可尝试一次修复。`ground_report()` 核对同次运行的证据 ID，降低缺证结论的确定性，形成英文 Canonical Assessment。终稿阶段用同一份评估生成英文或中文说明。离线 Frequency Cap 样例按固定脚本调查并沿用报告校验。 [终稿提示词](../dhub/prompts/README.md#终稿表达规则) · [报告模块](../dhub/reports/README.md)
+Chat 按对话语言回复。分析草稿经 Pydantic 校验，失败时可尝试一次修复。`ground_report()` 核对同次运行的证据 ID，降低缺证结论的确定性，形成英文 Canonical Assessment。终稿阶段用同一份评估生成英文或中文说明。离线 Frequency Cap 样例按固定脚本调查并沿用报告校验。 [终稿提示词](../../dhub/prompts/README.md#终稿表达规则) · [报告模块](../../dhub/reports/README.md)
 
 ### 运行状态和预算
 
-单次分析或聊天请求最多执行 **50 次资料工具调用**。主 Agent 的派单单独计数，上限 50 次。每位 Investigator 单次受派最多执行 8 次资料工具调用。`update_plan` 单独计数，每次运行最多 50 次尝试。运行时限从快照准备开始计算，最高 **300 秒**，`DHUB_RUN_TIMEOUT` 可设置更短时限。到时结束运行，尚未返回的模型或资料结果不会写入证据和 Trace。若已取得部分证据，分析会交付带限制说明的报告。 [运行时源码](../dhub/agents/runtime.py)
+单次分析或聊天请求最多执行 **50 次资料工具调用**。主 Agent 的派单单独计数，上限 50 次。每位 Investigator 单次受派最多执行 8 次资料工具调用。`update_plan` 单独计数，每次运行最多 50 次尝试。运行时限从快照准备开始计算，最高 **300 秒**，`DHUB_RUN_TIMEOUT` 可设置更短时限。到时结束运行，尚未返回的模型或资料结果不会写入证据和 Trace。若已取得部分证据，分析会交付带限制说明的报告。 [运行时源码](../../dhub/agents/runtime.py)
 
 ## Main Process Impact Analyser
 
-**目标输入**为用户需求、资料快照和常驻背景。常驻背景包含 Decision Process Baseline、DHub 系统概览、核心术语和分析约束。Baseline 中的阶段、步骤和已知规则保留来源定位。当前在线角色共用含六阶段精简基线的提示词。 [当前共用提示词](../dhub/prompts/common.md)
+**目标输入**为用户需求、资料快照和常驻背景。常驻背景包含 Decision Process Baseline、DHub 系统概览、核心术语和分析约束。Baseline 中的阶段、步骤和已知规则保留来源定位。当前在线角色共用含六阶段精简基线的提示词。 [当前共用提示词](../../dhub/prompts/common.md)
 
 **目标职责**
 
@@ -64,7 +64,7 @@ Domain 接收英文业务问题、适用范围、已有 findings 和 Confluence 
 
 文档目录保留标题、Page ID、版本、源 URL、更新时间、更新人（如获准提供）、Ancestors、Feature Drop、章节路径、页面链接和附件元数据。Feature Drop 可由层级派生，主题和摘要可少量人工添加。解析时尽量保留标题层级、表头、接受标准与条件分支。用小节做检索单位，按需读取相邻章节、整页和可用附件。目录摘要和命中片段用于导航，报告证据定位到原文。
 
-V0 加载快照时预计算各章节的规范化正文和关键词。检索时根据完整短语、标题与查询词覆盖排序。后续可按实际漏检评估 BM25 或 FTS 与章节向量融合，沿用 `search_documents` 的结果格式。 [当前打分与工具契约](expected-tools.md#22-search_documents) · [混合检索候选](expected-tools.md#25-后续候选--hybrid-rag)
+V0 加载快照时预计算各章节的规范化正文和关键词。检索时根据完整短语、标题与查询词覆盖排序。后续可按实际漏检评估 BM25 或 FTS 与章节向量融合，沿用 `search_documents` 的结果格式。 [当前打分与工具契约](../contracts/expected-tools.md#22-search_documents) · [混合检索候选](../contracts/expected-tools.md#25-后续候选--hybrid-rag)
 
 | 工具 | V0 输入及返回 |
 | --- | --- |
@@ -110,6 +110,6 @@ Code 接收英文任务、业务线索和固定的仓库快照。派单说明要
 
 ## 调查和证据的关系
 
-在线分析时建立一次运行内的业务到技术关联并保存在报告中。`read_document` 和 `read_file` 的原文证据带有本次运行的证据 ID 和工具调用 ID。比如文档定义豁免条件，代码读取确认配置和分支，测试阅读确认已有断言，从而支持主 Agent 解释为什么直改共享函数可能影响 Inbound。当前报告校验会剔除未知引用、降级缺证的已确认结论。结论是否得到引用原文支持仍需核对。 [报告与 Trace 契约](api-ui-trace.md) · [报告校验源码](../dhub/reports/impact.py)
+在线分析时建立一次运行内的业务到技术关联并保存在报告中。`read_document` 和 `read_file` 的原文证据带有本次运行的证据 ID 和工具调用 ID。比如文档定义豁免条件，代码读取确认配置和分支，测试阅读确认已有断言，从而支持主 Agent 解释为什么直改共享函数可能影响 Inbound。当前报告校验会剔除未知引用、降级缺证的已确认结论。结论是否得到引用原文支持仍需核对。 [报告与 Trace 契约](../contracts/api-ui-trace.md) · [报告校验源码](../../dhub/reports/impact.py)
 
 Main 用文档确认规则描述和设计意图。文档可能过期，当前实现以实际核对的固定提交源码、配置和调用条件为准。发现冲突时引用双方来源并说明差异。摘要缺少关键条件时，Main 派发定向补读，再决定结论是否可以确认。

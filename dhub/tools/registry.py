@@ -20,8 +20,9 @@ def define_tool(
     trace_fields: tuple[str, ...] = (),
     evidence_factory: Callable[[dict], dict | None] | None = None,
     args_schema: type[BaseModel] | None = None,
+    description: str | None = None,
 ) -> ToolDefinition:
-    tool = StructuredTool.from_function(func=handler, args_schema=args_schema)
+    tool = StructuredTool.from_function(func=handler, args_schema=args_schema, description=description)
     unknown_fields = set(trace_fields) - tool.args.keys()
     if unknown_fields:
         fields = ", ".join(sorted(unknown_fields))

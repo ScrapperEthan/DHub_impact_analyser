@@ -150,6 +150,7 @@ function renderRun(run) {
 }
 
 function renderSnapshot(run, snapshot) {
+  if (snapshot.report && !run.snapshot?.report) run.plan.collapse();
   run.snapshot = snapshot;
   run.locale = snapshot.locale;
   run.status = snapshot.status || "running";
@@ -245,6 +246,31 @@ function openRun(id, status = "queued", locale) {
 }
 
 document.getElementById("fill-example").addEventListener("click", () => {
+  requirement.value = uiLocale === "zh-CN"
+    ? `需求：跨渠道客户级频控
+
+业务方希望新增一个可配置的客户级频控规则，覆盖多个出站营销渠道。
+
+无论通过 SMS、Email 还是 Push Notification 发送，同一客户在任意滚动七天内最多收到三次出站营销信息。
+
+现有各渠道独立的频控规则继续生效。必要的服务通知和 Inbound 交互不受新增规则限制。
+
+业务人员应能够自行配置和维护该规则，后续调整阈值时无需重新部署应用代码。`
+    : `Requirement: Cross-channel Customer Frequency Limit
+
+The business would like to introduce a configurable customer-level frequency limit across outbound communication channels.
+
+A customer should receive no more than three outbound marketing communications in any rolling seven-day period, regardless of whether the communications are delivered through SMS, Email or Push Notification.
+
+Existing channel-specific frequency limits should remain effective.
+
+Mandatory service notifications and inbound interactions should be excluded from the new cross-channel limit.
+
+Business users should be able to configure and maintain this limit without requiring an application code deployment for subsequent threshold changes.`;
+  requirement.focus();
+});
+
+document.getElementById("fill-offline-example").addEventListener("click", () => {
   requirement.value = uiLocale === "zh-CN"
     ? "即使启用了 Allow mandate campaign override，出站 Mandatory Campaign 也必须遵守频控上限。"
     : "Mandatory outbound campaigns should no longer bypass the frequency cap, even when Allow mandate campaign override is enabled.";

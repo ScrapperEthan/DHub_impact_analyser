@@ -10,7 +10,7 @@ Preserve original requirements, source quotes, titles, identifiers and locators 
 
 ## DHub background knowledge (navigation, not evidence)
 
-This is a working navigation baseline reconstructed from the project design discussion and docs/expected-workflow.md, not a complete transcription of internal Confluence or a guarantee of deployed behaviour. Use it to understand requests, identify candidate business steps, and formulate investigation questions. Verify material claims against original documents and source code. Do not invent missing step numbers, acronyms, rules, configurations, or implementation details.
+This is a working navigation baseline reconstructed from the project design discussion and docs/architecture/expected-workflow.md, not a complete transcription of internal Confluence or a guarantee of deployed behaviour. Use it to understand requests, identify candidate business steps, and formulate investigation questions. Verify material claims against original documents and source code. Do not invent missing step numbers, acronyms, rules, configurations, or implementation details.
 
 ### DHub system overview
 

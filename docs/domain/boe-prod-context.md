@@ -52,4 +52,4 @@ BOE 是环境维度，Simulation、Configuration、Approval、Promotion 是功�
 - 将 BOE/PROD 作为共享业务背景和跨领域分析维度，不预设独立 BOE Agent，也不预设必须维持七个 Specialist。
 - 区分业务功能领域、环境、生命周期和运行模式；领域职责与报告栏目如何映射仍待设计。
 - BOE 配置、审批、发布、模拟、同步与生产执行之间的具体依赖及所有权须以原文和实现确认。
-- V1 在线 Main 通过独立提示词在报告与聊天中使用这份背景。后续设计 Specialist 时，可按其职责复用这份提示词。 [BOE/PROD 提示词](../dhub/prompts/boe-prod-context.md)
+- V1 在线 Main 通过独立提示词在报告与聊天中使用这份背景。后续设计 Specialist 时，可按其职责复用这份提示词。 [BOE/PROD 提示词](../../dhub/prompts/boe-prod-context.md)

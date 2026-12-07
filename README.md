@@ -2,7 +2,7 @@
 
 在开发前检查一项变更会影响哪些 DHub 规则、代码、配置和测试。桌面页面实时显示调查计划和 Trace。报告用动态 BA、Dev、QA Checklist 列出具体核查、原文证据和七个领域的覆盖缺口。调查使用英文，报告的说明可选英文或简体中文。
 
-[当前 V1 架构与模块入口](dhub/README.md) · [项目状态](docs/current-status.md) · [内网交接](docs/intranet-poc-handoff.md)
+[当前 V1 架构与模块入口](dhub/README.md) · [项目状态](docs/current-status.md) · [内网交接](docs/deployment/intranet-poc-handoff.md)
 
 ## 快速启动
 
@@ -47,7 +47,7 @@ python -m pip download --only-binary=:all: -r requirements.txt -d wheelhouse
 .\.venv\Scripts\python.exe -m dhub.sources.confluence --provider intranet_confluence:pull_pages --space SPACE_KEY --root-page-id ROOT_PAGE_ID --output data/confluence
 ```
 
-导出时保留标题、表格和条件分支。附件元数据可以用于定位，调查正文来自已导入的 Markdown。 [已有导出如何接入](docs/intranet-poc-handoff.md#确认现有-confluence-导出可检索) · [演示清单](demo/manifest.json)
+导出时保留标题、表格和条件分支。附件元数据可以用于定位，调查正文来自已导入的 Markdown。 [已有导出如何接入](docs/deployment/intranet-poc-handoff.md#确认现有-confluence-导出可检索) · [演示清单](demo/manifest.json)
 
 ### 接入项目仓库
 
@@ -59,11 +59,11 @@ Decision Process 的项目仓库基线是 `decision-engine-instant-decision-svc`
 ]
 ```
 
-也可用 `origin/dev`、tag 或 commit。省略 ref 时用 `HEAD`。每次调查都从固定提交搜索和读取，源码范围包括 UTF-8 的 `.sh` 和 `.ps1`。报告列出本次实际可用的来源。 [代码工具契约](docs/expected-tools.md#固定仓库版本与选择调查路径)
+也可用 `origin/dev`、tag 或 commit。省略 ref 时用 `HEAD`。每次调查都从固定提交搜索和读取，源码范围包括 UTF-8 的 `.sh` 和 `.ps1`。报告列出本次实际可用的来源。 [代码工具契约](docs/contracts/expected-tools.md#固定仓库版本与选择调查路径)
 
 ### 复用 CodeGraph 实现
 
-设置 `DHUB_CODEGRAPH_ADAPTER=module:factory`，让适配器调用内网已有的 MDC Assistant CodeGraph 查询和索引读取模块。DHub 用索引 ID 和 Git SHA 核对绑定，并为图结果提供续读窗口。缺少匹配索引时，调查可继续用 Git 搜索和原文读取，并记录图覆盖缺口。 [内网接入步骤](docs/intranet-poc-handoff.md#固定仓库并复用-codegraph) · [数据源模块](dhub/sources/README.md)
+设置 `DHUB_CODEGRAPH_ADAPTER=module:factory`，让适配器调用内网已有的 MDC Assistant CodeGraph 查询和索引读取模块。DHub 用索引 ID 和 Git SHA 核对绑定，并为图结果提供续读窗口。缺少匹配索引时，调查可继续用 Git 搜索和原文读取，并记录图覆盖缺口。 [内网接入步骤](docs/deployment/intranet-poc-handoff.md#固定仓库并复用-codegraph) · [数据源模块](dhub/sources/README.md)
 
 ## 内网验证与排查
 
@@ -73,6 +73,6 @@ Decision Process 的项目仓库基线是 `decision-engine-instant-decision-svc`
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-用 `pip check` 核对目标环境的依赖。调查或中文生成受限时，`partial` 运行保留可用结果。`failed` 时查看运行的 `error`、Trace 和服务端日志。来源异常可从 `skipped_pages`、仓库 `error` 和 `codegraph_reason` 定位。 [失败与部分完成](docs/intranet-poc-handoff.md#区分失败与部分完成)
+用 `pip check` 核对目标环境的依赖。调查或中文生成受限时，`partial` 运行保留可用结果。`failed` 时查看运行的 `error`、Trace 和服务端日志。来源异常可从 `skipped_pages`、仓库 `error` 和 `codegraph_reason` 定位。 [失败与部分完成](docs/deployment/intranet-poc-handoff.md#区分失败与部分完成)
 
-分析数据库默认保存在 `.local/runs.sqlite3`，可用 `DHUB_DB_PATH` 分开保存演示和项目记录。用 `Ctrl+C` 停止服务。 [内网交接](docs/intranet-poc-handoff.md) · [测试入口](tests/README.md) · [文档索引](docs/README.md)
+分析数据库默认保存在 `.local/runs.sqlite3`，可用 `DHUB_DB_PATH` 分开保存演示和项目记录。用 `Ctrl+C` 停止服务。 [内网交接](docs/deployment/intranet-poc-handoff.md) · [测试入口](tests/README.md) · [文档索引](docs/README.md)

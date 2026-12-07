@@ -1,6 +1,6 @@
 # DHub PoC 内网交接
 
-**给内网 OpenCode。** 先阅读 [Current Status](current-status.md#2-内网联调状态)，确认已完成项和待验证项。保留现有 Confluence 导出、可用 LLM provider、网关配置与凭证注入；不要重复实现已完成的接入。V0 完整验收需绑定真实仓库和同一提交的 CodeGraph 索引，并用真实需求核对文档、图调查、源码证据和影响报告。若已接入，仅核实和补齐缺口。
+**给内网 OpenCode。** 先阅读 [Current Status](../current-status.md#2-内网联调状态)，确认已完成项和待验证项。保留现有 Confluence 导出、可用 LLM provider、网关配置与凭证注入；不要重复实现已完成的接入。V0 完整验收需绑定真实仓库和同一提交的 CodeGraph 索引，并用真实需求核对文档、图调查、源码证据和影响报告。若已接入，仅核实和补齐缺口。
 
 ## 合并本轮目录调整
 
@@ -8,16 +8,16 @@
 
 | 要找的实现 | 入口 |
 | --- | --- |
-| 模型可调用工具 | `dhub/tools/<工具名>.py`，如 [search_code.py](../dhub/tools/search_code.py)、[codegraph_explore.py](../dhub/tools/codegraph_explore.py) |
-| 工具绑定与共用逻辑 | [Code 注册](../dhub/tools/code.py) · [Domain 注册](../dhub/tools/domain.py) · [工具辅助函数](../dhub/tools/utils/) |
-| Confluence 导出与快照加载 | [confluence.py](../dhub/sources/confluence.py) · [documents.py](../dhub/sources/documents.py) |
-| 单次运行的数据和工具组装 | [sources/manager.py](../dhub/sources/manager.py) |
-| 模型实现与注册 | [llm/](../dhub/llm/) · [PROVIDERS 与 create_client](../dhub/llm/__init__.py) |
-| 聊天、英文评估与中文终稿 | `dhub/prompts/` 随应用同步。Main 按调用阶段加载 Chat、英文评估或中文说明的提示词。 [加载顺序](../dhub/prompts/README.md#v1-加载顺序) |
-| 设置与默认值 | [settings.py](../dhub/config/settings.py) · [settings.yaml](../dhub/config/settings.yaml) |
-| SQLite 和 Trace 回放 | [runs.py](../dhub/store/runs.py) · [events.py](../dhub/store/events.py) |
+| 模型可调用工具 | `dhub/tools/<工具名>.py`，如 [search_code.py](../../dhub/tools/search_code.py)、[codegraph_explore.py](../../dhub/tools/codegraph_explore.py) |
+| 工具绑定与共用逻辑 | [Code 注册](../../dhub/tools/code.py) · [Domain 注册](../../dhub/tools/domain.py) · [工具辅助函数](../../dhub/tools/utils/) |
+| Confluence 导出与快照加载 | [confluence.py](../../dhub/sources/confluence.py) · [documents.py](../../dhub/sources/documents.py) |
+| 单次运行的数据和工具组装 | [sources/manager.py](../../dhub/sources/manager.py) |
+| 模型实现与注册 | [llm/](../../dhub/llm/) · [PROVIDERS 与 create_client](../../dhub/llm/__init__.py) |
+| 聊天、英文评估与中文终稿 | `dhub/prompts/` 随应用同步。Main 按调用阶段加载 Chat、英文评估或中文说明的提示词。 [加载顺序](../../dhub/prompts/README.md#v1-加载顺序) |
+| 设置与默认值 | [settings.py](../../dhub/config/settings.py) · [settings.yaml](../../dhub/config/settings.yaml) |
+| SQLite 和 Trace 回放 | [runs.py](../../dhub/store/runs.py) · [events.py](../../dhub/store/events.py) |
 
-合并时把内网新增的 LLM provider 放入 `dhub/llm/`，在 `PROVIDERS` 中注册。Confluence 接入代码和导出配置合并到 [数据源目录](../dhub/sources/README.md)，已有的独立 provider 通过原来的配置绑定。内网扩展若引用了迁移前的模块，请改用以下入口。
+合并时把内网新增的 LLM provider 放入 `dhub/llm/`，在 `PROVIDERS` 中注册。Confluence 接入代码和导出配置合并到 [数据源目录](../../dhub/sources/README.md)，已有的独立 provider 通过原来的配置绑定。内网扩展若引用了迁移前的模块，请改用以下入口。
 
 | 引用内容 | 当前 Python 模块 |
 | --- | --- |
@@ -30,7 +30,7 @@ Confluence 导出命令入口是 `python -m dhub.sources.confluence`。模型、
 
 ## Confluence 原文知识库
 
-V0 原文知识库使用项目的 `data/confluence/`。导出器把页版本的 Markdown 存到 `pages/`，用同层的 `manifest.json` 作目录。每条目录记录用 `page_id` 加 `version` 唯一标识页面正文。 [原始需求](poc-requirements.md#dhub-资料与决策基线) · [知识准备](agent-spec.md#知识准备与检索) · [导出器](../dhub/sources/confluence.py)
+V0 原文知识库使用项目的 `data/confluence/`。导出器把页版本的 Markdown 存到 `pages/`，用同层的 `manifest.json` 作目录。每条目录记录用 `page_id` 加 `version` 唯一标识页面正文。 [原始需求](../specs/v0/poc-requirements.md#dhub-资料与决策基线) · [知识准备](../architecture/agent-spec.md#知识准备与检索) · [导出器](../../dhub/sources/confluence.py)
 
 ```text
 data/confluence/
@@ -51,7 +51,7 @@ data/confluence/
 
 一份 Markdown 对应一个页面版本，保留原标题和子标题层级，以及各小节下的规则正文、表格、验收标准、适用条件和例外。目录记录还可带源 URL、更新时间、获准提供的更新人、链接及附件元数据。`list_documents` 用目录导航，`search_documents` 定位章节，`read_document` 读出可引用的原文窗口。
 
-Decision Process Baseline、DHub System Overview 与 Glossary 的简版目前供 Agent 导航。调查规则和例外时回读 Confluence 原文，判断实现时核对固定提交的源码。 [共享背景](../dhub/prompts/common.md) · [术语表](../dhub/prompts/glossary.md)
+Decision Process Baseline、DHub System Overview 与 Glossary 的简版目前供 Agent 导航。调查规则和例外时回读 Confluence 原文，判断实现时核对固定提交的源码。 [共享背景](../../dhub/prompts/common.md) · [术语表](../../dhub/prompts/glossary.md)
 
 ### 主题 Wiki 目录设计
 
@@ -71,7 +71,7 @@ data/knowledge/wiki/
 
 `data/` 在 `.gitignore` 中，这个目录不会随代码交接。需要时在内网 DHub 根目录创建 `data/knowledge/wiki/` 和 `topics/`。当前代码不读取 Wiki，空目录不影响运行。
 
-本阶段预留目录，并优先验收原文导入、检索、读取和证据溯源。后续可评估用 **OKF Generate Skill** 辅助 OpenCode 把 Confluence 原文整理成主题页，核对规则和原文引用后再使用。Wiki 内容生成和专用检索工具属于后续评估项。 [知识路线图](README.md#知识库分期)
+本阶段预留目录，并优先验收原文导入、检索、读取和证据溯源。后续可评估用 **OKF Generate Skill** 辅助 OpenCode 把 Confluence 原文整理成主题页，核对规则和原文引用后再使用。Wiki 内容生成和专用检索工具属于后续评估项。 [知识路线图](../README.md#知识库分期)
 
 ## 确认现有 Confluence 导出可检索
 
@@ -104,9 +104,9 @@ python -c "from dhub.config import Settings; from dhub.sources.documents import 
 ## 固定仓库并复用 CodeGraph
 
 1. 在 `data/repositories.json` 登记 `decision-engine-instant-decision-svc` 的实际 Git checkout 路径和 `dev`，或本地可用的 `origin/dev`。已有单仓库配置可直接核对。在该业务仓库中执行 `git rev-parse --verify 'dev^{commit}'` 取得准备调查的 SHA，使用远程跟踪分支时将 `dev` 换成 `origin/dev`。
-2. 从内网当前版 **MDC Assistant 复用 CodeGraph 工具函数和底层查询、索引读取实现**。以实际版本的源码确定依赖边界，不接入或依赖 MDC Assistant 应用本身。DHub 项目适配器直接调用复用代码，工厂使用 `DHUB_CODEGRAPH_ADAPTER=module:factory` 或 YAML 的 `codegraph_adapter` 注册。 [适配契约](../dhub/sources/codegraph.py)
+2. 从内网当前版 **MDC Assistant 复用 CodeGraph 工具函数和底层查询、索引读取实现**。以实际版本的源码确定依赖边界，不接入或依赖 MDC Assistant 应用本身。DHub 项目适配器直接调用复用代码，工厂使用 `DHUB_CODEGRAPH_ADAPTER=module:factory` 或 YAML 的 `codegraph_adapter` 注册。 [适配契约](../../dhub/sources/codegraph.py)
 3. 实现 `index_info(repo_id, deadline=...)`，返回 `CodeGraphIndex`，提供索引实际对应的 `commit_sha`、稳定的 `index_id`、`provider` 和提供方已知的语言覆盖。SHA 应来自索引构建记录，并与第 1 步的 Git SHA 核对。
-4. 实现 `explore(repo_id=..., index=..., query=..., deadline=...)`。将同一索引和剩余时间传给底层操作，返回带实际索引绑定的 `CodeGraphResult`。已有文本用 `content` 保留，结构化关系用 `results`，并传递实际 `status`、`truncated` 和 `warnings`。DHub 对同次运行的结果分页，且会验证图查询前后的索引身份。 [图工具和分页](expected-tools.md#34-codegraph_explore)
+4. 实现 `explore(repo_id=..., index=..., query=..., deadline=...)`。将同一索引和剩余时间传给底层操作，返回带实际索引绑定的 `CodeGraphResult`。已有文本用 `content` 保留，结构化关系用 `results`，并传递实际 `status`、`truncated` 和 `warnings`。DHub 对同次运行的结果分页，且会验证图查询前后的索引身份。 [图工具和分页](../contracts/expected-tools.md#34-codegraph_explore)
 
 站点配置可存为 `data/dhub.yaml`，用 `DHUB_CONFIG_FILE=data/dhub.yaml` 加载。以下示例沿用内网已验证的 `DHUB_LLM_*` 或 `LLM_*` 设置。
 
@@ -146,4 +146,4 @@ codegraph_adapter: intranet_codegraph:create_adapter
 - 工具失败在 Trace 行内显示错误码，展开可看原因。同样的 `error`、`message` 和恢复提示会返回给调查员，派单结果中的 `tool_errors` 让 Main 判断重试、改查或记录缺口。
 - Git 失败保留 Git 自己的说明，例如 `Git said: fatal: detected dubious ownership`。服务账号与仓库属主不同时，按提示设置 `safe.directory`。
 
-V0 完整证据链验收的标志是一份使用**内网实际 Confluence、LLM、Git 提交和复用版 CodeGraph** 生成的可回放影响报告，且关键结论能定位到真实文档和源码。验收后更新 [Current Status](current-status.md)，不要将单次报告生成成功等同于完整证据链验收。用 [PoC 验收](poc-acceptance.md#项目资料上的评估) 扩展真实案例覆盖。
+V0 完整证据链验收的标志是一份使用**内网实际 Confluence、LLM、Git 提交和复用版 CodeGraph** 生成的可回放影响报告，且关键结论能定位到真实文档和源码。验收后更新 [Current Status](../current-status.md)，不要将单次报告生成成功等同于完整证据链验收。用 [PoC 验收](../validation/v0-acceptance.md#项目资料上的评估) 扩展真实案例覆盖。

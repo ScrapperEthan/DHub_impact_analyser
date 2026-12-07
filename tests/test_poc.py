@@ -707,6 +707,7 @@ class LocalResponsesTest(unittest.TestCase):
                 "data_mode: project\n"
                 "confluence_manifest: data/confluence/manifest\n"
                 "run_timeout: 90\n"
+                "code_read_max_chars: 777\n"
                 "llm:\n"
                 "  provider: local_responses\n"
                 "  model: yaml-model\n"
@@ -719,12 +720,16 @@ class LocalResponsesTest(unittest.TestCase):
                 self.assertEqual(settings.data_mode, "project")
                 self.assertEqual(settings.manifest_path.parts[-3:], ("data", "confluence", "manifest"))
                 self.assertEqual((settings.run_timeout, settings.llm.timeout), (90, 27))
+                self.assertEqual(settings.code_read_max_chars, 777)
                 self.assertEqual((settings.llm.provider, settings.llm.model), ("local_responses", "yaml-model"))
                 environment["LLM_MODEL"] = "shared-model"
                 self.assertEqual(Settings.from_env().llm.model, "shared-model")
-                environment.update(DHUB_LLM_MODEL="dhub-model", DHUB_RUN_TIMEOUT="60")
+                environment.update(
+                    DHUB_LLM_MODEL="dhub-model", DHUB_RUN_TIMEOUT="60", DHUB_CODE_READ_MAX_CHARS="888",
+                )
                 overridden = Settings.from_env()
                 self.assertEqual((overridden.llm.model, overridden.run_timeout), ("dhub-model", 60))
+                self.assertEqual(overridden.code_read_max_chars, 888)
 
     def test_dhub_model_override_and_endpoint_configuration(self):
         environment = {

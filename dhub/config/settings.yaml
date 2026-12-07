@@ -3,6 +3,7 @@
 data_mode: demo
 db_path: .local/runs.sqlite3
 run_timeout: 300
+code_read_max_chars: 10000   # Default and maximum characters per read_file window
 confluence_manifest: null   # Project example: data/confluence/manifest.json
 repositories_file: null     # Project example: data/repositories.json
 codegraph_adapter: null     # Project example: intranet_codegraph:create_adapter

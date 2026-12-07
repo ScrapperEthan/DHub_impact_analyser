@@ -2,25 +2,25 @@
 
 > 工具设计规格 / Tool contract · 2026-11-27
 >
-> 本文定义 Agent 可使用的工具、输入输出及证据约束。工作流见 [Expected Workflow](expected-workflow.md)。CodeGraph 的内网目标是复用 MDC Assistant 的工具实现与底层模块，实际调用签名需按内网源码确认。
+> 本文定义 Agent 可使用的工具、输入输出及证据约束。工作流见 [Expected Workflow](../architecture/expected-workflow.md)。CodeGraph 的内网目标是复用 MDC Assistant 的工具实现与底层模块，实际调用签名需按内网源码确认。
 
 ## 1. Tool Overview
 
 | Tool owner | Tool | Purpose |
 | --- | --- | --- |
-| Main Process Impact Analyser | [investigate_domain](../dhub/tools/investigate_domain.py) | 派发业务规则或流程调查 |
-| Main Process Impact Analyser | [investigate_code](../dhub/tools/investigate_code.py) | 派发实现、配置、调用依赖或测试调查 |
-| Main Process Impact Analyser | [update_plan](../dhub/tools/update_plan.py) | 创建或修订本次运行的调查计划 |
-| Domain Knowledge Investigator | [list_documents](../dhub/tools/list_documents.py) | 浏览知识目录与 FD/页面层级 |
-| Domain Knowledge Investigator | [search_documents](../dhub/tools/search_documents.py) | 按业务问题检索相关 Confluence 章节 |
-| Domain Knowledge Investigator | [read_document](../dhub/tools/read_document.py) | 读取指定页版本的原文并产生证据 |
-| Domain Knowledge Investigator | [get_document_metadata](../dhub/tools/get_document_metadata.py) | 查询页面版本、分类、层级、链接及附件信息 |
-| Code Investigator | [get_repository_metadata](../dhub/tools/get_repository_metadata.py) | 确认 repo、commit、索引覆盖 |
-| Code Investigator | [search_code](../dhub/tools/search_code.py) | 在配置的仓库固定版本中搜索代码、配置及测试 |
-| Code Investigator | [list_files](../dhub/tools/list_files.py) | 按固定提交、目录和 glob 查找文件名 |
-| Code Investigator | [read_file](../dhub/tools/read_file.py) | 读取带行号的真实源码并产生证据 |
-| Code Investigator | [codegraph_explore](../dhub/tools/codegraph_explore.py) | 查询代码静态关系与调用链 |
-| Code Investigator | [codegraph_read_result](../dhub/tools/codegraph_read_result.py) | 继续读取同次 CodeGraph 调查结果 |
+| Main Process Impact Analyser | [investigate_domain](../../dhub/tools/investigate_domain.py) | 派发业务规则或流程调查 |
+| Main Process Impact Analyser | [investigate_code](../../dhub/tools/investigate_code.py) | 派发实现、配置、调用依赖或测试调查 |
+| Main Process Impact Analyser | [update_plan](../../dhub/tools/update_plan.py) | 创建或修订本次运行的调查计划 |
+| Domain Knowledge Investigator | [list_documents](../../dhub/tools/list_documents.py) | 浏览知识目录与 FD/页面层级 |
+| Domain Knowledge Investigator | [search_documents](../../dhub/tools/search_documents.py) | 按业务问题检索相关 Confluence 章节 |
+| Domain Knowledge Investigator | [read_document](../../dhub/tools/read_document.py) | 读取指定页版本的原文并产生证据 |
+| Domain Knowledge Investigator | [get_document_metadata](../../dhub/tools/get_document_metadata.py) | 查询页面版本、分类、层级、链接及附件信息 |
+| Code Investigator | [get_repository_metadata](../../dhub/tools/get_repository_metadata.py) | 确认 repo、commit、索引覆盖 |
+| Code Investigator | [search_code](../../dhub/tools/search_code.py) | 在配置的仓库固定版本中搜索代码、配置及测试 |
+| Code Investigator | [list_files](../../dhub/tools/list_files.py) | 按固定提交、目录和 glob 查找文件名 |
+| Code Investigator | [read_file](../../dhub/tools/read_file.py) | 读取带行号的真实源码并产生证据 |
+| Code Investigator | [codegraph_explore](../../dhub/tools/codegraph_explore.py) | 查询代码静态关系与调用链 |
+| Code Investigator | [codegraph_read_result](../../dhub/tools/codegraph_read_result.py) | 继续读取同次 CodeGraph 调查结果 |
 
 Main Process Impact Analyser 通过上表的三个模型工具规划和派单。两位 Investigator 各自持有对应的资料工具白名单。
 
@@ -44,19 +44,19 @@ Main Process Impact Analyser 通过上表的三个模型工具规划和派单。
 
 状态为 `pending`、`in_progress`、`completed`、`blocked` 或 `skipped`。同一任务应沿用 ID，阻塞和跳过需要 `note`。应根据已经取得的证据确认任务是否完成。
 
-成功时返回带递增 `version` 的 `plan`。任务的 `evidence_ids` 由运行时从实际证据生成，保留同一任务 ID 的关联。每份有变化的快照发出 `plan.updated`。形状校验失败时返回 `invalid_arguments`，已接受的计划继续有效。此工具使用独立预算。 [事件格式](api-ui-trace.md#调查计划事件) · [输入模型](../dhub/agents/planning.py)
+成功时返回带递增 `version` 的 `plan`。任务的 `evidence_ids` 由运行时从实际证据生成，保留同一任务 ID 的关联。每份有变化的快照发出 `plan.updated`。形状校验失败时返回 `invalid_arguments`，已接受的计划继续有效。此工具使用独立预算。 [事件格式](api-ui-trace.md#调查计划事件) · [输入模型](../../dhub/agents/planning.py)
 
 ## 2. Domain Knowledge Investigator Tools
 
 ### 从 Confluence 到文档证据
 
-![Confluence 导出为 Markdown 和 manifest，加载为本次文档快照。目录、搜索和元数据工具用于定位，read_document 返回带页版本的原文证据。](diagrams/document-snapshot.svg)
+![Confluence 导出为 Markdown 和 manifest，加载为本次文档快照。目录、搜索和元数据工具用于定位，read_document 返回带页版本的原文证据。](../diagrams/document-snapshot.svg)
 
-1. **导出。** 内网沿用现有 Confluence 导出。`ConfluencePage` 和 `module:pull_pages` 是可用的导出器接口。导出保留 FD1–FD5、Core Component Documentation 等获准页面的层级、标题、原文、表格和条件分支。 [导出器](../dhub/sources/confluence.py) · [现有数据对接](intranet-poc-handoff.md)
+1. **导出。** 内网沿用现有 Confluence 导出。`ConfluencePage` 和 `module:pull_pages` 是可用的导出器接口。导出保留 FD1–FD5、Core Component Documentation 等获准页面的层级、标题、原文、表格和条件分支。 [导出器](../../dhub/sources/confluence.py) · [现有数据对接](../deployment/intranet-poc-handoff.md)
 2. **登记版本。** `manifest.json` 按 `page_id` 和 `version` 唯一定位页面，保留路径、标题、FD、父页面、源链接、更新时间、获准的更新者信息及其他元数据。链接和附件元数据可提供后续线索。附件正文需单独导出为可读内容才能引用。
 3. **加载快照。** `Knowledge` 每次运行从 manifest 加载内容与标题树，以 manifest 和可读原文计算 SHA-256 快照标识。加载时按章节预计算规范化正文和关键词。首标题之前的内容与无标题页面均进入搜索范围。
 
-流程图上方是数据准备与加载。分析时 Domain Investigator 通过下方四个工具查询本次快照。 [导入方式](../README.md#导入-confluence)
+流程图上方是数据准备与加载。分析时 Domain Investigator 通过下方四个工具查询本次快照。 [导入方式](../../README.md#导入-confluence)
 
 ### 2.1 list_documents
 
@@ -154,23 +154,23 @@ Main Process Impact Analyser 通过上表的三个模型工具规划和派单。
 
 ### 2.5 后续候选 · Hybrid RAG
 
-![关键词与章节向量分别召回候选，合并并按需重排，补齐父章节或页面上下文，再调用 read_document 核实原文。](diagrams/hybrid-retrieval.svg)
+![关键词与章节向量分别召回候选，合并并按需重排，补齐父章节或页面上下文，再调用 read_document 核实原文。](../diagrams/hybrid-retrieval.svg)
 
 沿用 `search_documents` 接口，在 FD、层级与版本范围内并行使用 BM25 或全文检索（FTS）和章节 embedding。融合结果后按需重排，并带回父章节或页面。切分要保留完整表格、规则条件和例外。搜索仍返回页 ID、版本、章节和摘要，最终通过 `read_document` 阅读原文并获取证据。
 
-先用元数据和小型术语表覆盖业务别名。轻量 Topic Wiki 或人工维护的 Rule Catalogue 可作为导航入口，证据回到版本化文档。对精确规则名和业务同义词分别测召回，用同一批已标注的历史需求对比 V0 和候选方案。 [评估顺序](README.md#联调与评估顺序)
+先用元数据和小型术语表覆盖业务别名。轻量 Topic Wiki 或人工维护的 Rule Catalogue 可作为导航入口，证据回到版本化文档。对精确规则名和业务同义词分别测召回，用同一批已标注的历史需求对比 V0 和候选方案。 [评估顺序](../README.md#联调与评估顺序)
 
 ## 3. Code Investigator Tools
 
 ### 固定仓库版本与选择调查路径
 
-![项目仓库固定到一个提交。Git 工具可直接调查固定提交。CodeGraph 索引匹配时可查询和翻页，索引缺失或不匹配时继续使用 Git 搜索与原文。](diagrams/code-snapshot.svg)
+![项目仓库固定到一个提交。Git 工具可直接调查固定提交。CodeGraph 索引匹配时可查询和翻页，索引缺失或不匹配时继续使用 Git 搜索与原文。](../diagrams/code-snapshot.svg)
 
 - Decision Process 主要实现位于 `decision-engine-instant-decision-svc` 的 `dev` 分支。项目模式通过 `DHUB_REPOS_FILE` 配置仓库及 ref。`Repository.pin` 用 `git rev-parse` 和 `git ls-tree` 定位固定提交的 Git 对象，搜索和读取均使用该提交版本。
 - `DHUB_CODEGRAPH_ADAPTER=module:factory` 注入项目侧适配器。内网适配器调用复用的 MDC Assistant CodeGraph 工具和查询、索引读取模块。`index_info(repo_id, deadline=...)` 返回 `CodeGraphIndex`。`explore(repo_id=..., index=..., query=..., deadline=...)` 返回 `CodeGraphResult`，携带同一索引绑定和文本或关系记录。传入的 `deadline` 是单调时钟绝对截止时间，复用层应据此给底层操作设定超时。
-- 查询前后验证仓库提交与本次运行的索引身份。索引更换时丢弃本次查询，之前已捕获的窗口仍可按原 ID 续读。旧的 `indexed_commit` 加关系列表接口仍可用，索引身份字段为空。 [接入代码](../dhub/sources/codegraph.py)
-- Git 搜索和阅读通过 `CODE_EXTENSIONS` 筛选文件，包括 UTF-8 的 `.sh` 和 `.ps1` 脚本。 [仓库读取实现](../dhub/sources/repositories.py)
-- 演示的 `fixture-decision` 与 `fixture-channel` 来自合成文件，版本标识为内容哈希，调用关系取自 [codegraph.json](../demo/codegraph.json)。 [仓库接入说明](../README.md#接入项目仓库)
+- 查询前后验证仓库提交与本次运行的索引身份。索引更换时丢弃本次查询，之前已捕获的窗口仍可按原 ID 续读。旧的 `indexed_commit` 加关系列表接口仍可用，索引身份字段为空。 [接入代码](../../dhub/sources/codegraph.py)
+- Git 搜索和阅读通过 `CODE_EXTENSIONS` 筛选文件，包括 UTF-8 的 `.sh` 和 `.ps1` 脚本。 [仓库读取实现](../../dhub/sources/repositories.py)
+- 演示的 `fixture-decision` 与 `fixture-channel` 来自合成文件，版本标识为内容哈希，调用关系取自 [codegraph.json](../../demo/codegraph.json)。 [仓库接入说明](../../README.md#接入项目仓库)
 
 ### 3.1 get_repository_metadata
 
@@ -180,7 +180,7 @@ Main Process Impact Analyser 通过上表的三个模型工具规划和派单。
 | --- | --- |
 | repo_id | 已配置仓库 ID |
 
-**Output** 包含仓库 ID、分支、提交、快照类型和仓库状态。CodeGraph 独立提供 `codegraph_status`、`codegraph_commit_sha`、可用的 `codegraph_index_id`、`codegraph_provider`、`codegraph_indexed_languages`，或不可用时的 `codegraph_reason` 与 `codegraph_error`。原因码见 [内网交接](intranet-poc-handoff.md#固定仓库并复用-codegraph)。已知语言覆盖以索引信息为准。Git 支持读取某类文件时，仍需单独核实该语言的图索引覆盖。
+**Output** 包含仓库 ID、分支、提交、快照类型和仓库状态。CodeGraph 独立提供 `codegraph_status`、`codegraph_commit_sha`、可用的 `codegraph_index_id`、`codegraph_provider`、`codegraph_indexed_languages`，或不可用时的 `codegraph_reason` 与 `codegraph_error`。原因码见 [内网交接](../deployment/intranet-poc-handoff.md#固定仓库并复用-codegraph)。已知语言覆盖以索引信息为准。Git 支持读取某类文件时，仍需单独核实该语言的图索引覆盖。
 
 **Example**（合成仓库）
 
@@ -227,7 +227,7 @@ Main Process Impact Analyser 通过上表的三个模型工具规划和派单。
 | start_line（可选） | 起始行，默认 1 |
 | end_line（可选） | 结束行，当前每次最多 120 行 |
 | column_offset（可选） | 起始行内从 0 开始的字符偏移，默认 0 |
-| max_chars（可选） | 本次窗口的源码字符上限，默认且最高 10000 |
+| max_chars（可选） | 本次窗口的源码字符上限，默认及最大值由 `DHUB_CODE_READ_MAX_CHARS` 配置（默认 10000）；模型参数 Schema 会按本次运行的配置动态生成 |
 
 **Output** 包含仓库、提交、路径、总行数、实际起止行与字符偏移、`lines[]`、`truncated`、`line_truncated`、`next_start_line` 和 `next_column_offset`。`line_truncated` 表示首行或末行只读取了一部分。读取到有效内容后运行时附加 `evidence_ids`。
 
@@ -237,7 +237,7 @@ Main Process Impact Analyser 通过上表的三个模型工具规划和派单。
 {"repo_id":"fixture-decision","path":"decision/frequency.py","start_line":1,"end_line":80}
 ```
 
-用 `next_start_line` 和 `next_column_offset` 继续读取同一文件。单行超过当前窗口时，续读从该行的下一个字符开始。需要直接围绕长行中的命中读原文时，可由搜索结果的 `column` 换算起始偏移。
+用 `next_start_line` 和 `next_column_offset` 继续读取同一文件。单行超过当前窗口时，续读从该行的下一个字符开始。需要直接围绕长行中的命中读原文时，可由搜索结果的 `column` 换算起始偏移。超出当前配置上限时返回 `invalid_read_size` 和实际可用范围；调整 `max_chars` 或省略该参数后重试。配置通过站点 YAML 的 `code_read_max_chars` 或环境变量 `DHUB_CODE_READ_MAX_CHARS` 提供，环境变量优先，修改后重启服务生效。
 
 **Evidence** 包含仓库、提交、路径、实际读取的行号和起止字符偏移、带行号原文及 `tool_span_id`。工具与 Evidence 使用同一读取窗口及脱敏内容。给 Main 的短预览超出上限时附带 `excerpt_truncated`。预览缺少支持结论的原文时可用 `max_chars` 定向补读。
 
@@ -345,15 +345,15 @@ Hybrid RAG 是 search_documents 的后端升级，不需要把关键词检索和
 
 | 组件 | 源码入口 | 定位内容 |
 | --- | --- | --- |
-| Confluence 数据导出 | [confluence.py](../dhub/sources/confluence.py) | `ConfluencePage`、`write_export`、provider 接口 |
-| 单次运行的资料快照 | [manager.py](../dhub/sources/manager.py) | `Sources` 绑定文档、仓库、CodeGraph 和两套调查工具 |
-| 文档与章节 | [documents.py](../dhub/sources/documents.py) | `Knowledge` 加载、章节切分、快照标识 |
-| 固定 Git 版本搜索与读取 | [repositories.py](../dhub/sources/repositories.py) | `Repository`、文件发现、固定提交搜索和阅读 |
-| CodeGraph 接入契约 | [codegraph.py](../dhub/sources/codegraph.py) | `BoundCodeGraphAdapter`、索引绑定与续读、合成图适配器 |
-| Domain 四个工具 | [Domain 注册](../dhub/tools/domain.py) · [Domain Investigator](../dhub/agents/domain.py) | 绑定知识快照并暴露目录、搜索和原文工具 |
-| Code 六个工具 | [Code 注册](../dhub/tools/code.py) · [Code Investigator](../dhub/agents/code.py) | 绑定 Git/CodeGraph 快照并暴露调查工具 |
-| 单项工具与共用逻辑 | [工具文件列表](#1-tool-overview) · [sources/utils.py](../dhub/sources/utils.py) · [tools/utils/](../dhub/tools/utils/) | 每个工具一个实现文件；数据源共用路径、匹配、读取逻辑与工具专用分页、范围检查、派单逻辑分开 |
-| 工具注册和模型输入 | [registry.py](../dhub/tools/registry.py) | 从工具函数签名和文档字符串建立 `StructuredTool` |
-| Tool calling、证据、Trace、预算 | [runtime.py](../dhub/agents/runtime.py) | `AgentRuntime.investigate`、`call_tool` |
+| Confluence 数据导出 | [confluence.py](../../dhub/sources/confluence.py) | `ConfluencePage`、`write_export`、provider 接口 |
+| 单次运行的资料快照 | [manager.py](../../dhub/sources/manager.py) | `Sources` 绑定文档、仓库、CodeGraph 和两套调查工具 |
+| 文档与章节 | [documents.py](../../dhub/sources/documents.py) | `Knowledge` 加载、章节切分、快照标识 |
+| 固定 Git 版本搜索与读取 | [repositories.py](../../dhub/sources/repositories.py) | `Repository`、文件发现、固定提交搜索和阅读 |
+| CodeGraph 接入契约 | [codegraph.py](../../dhub/sources/codegraph.py) | `BoundCodeGraphAdapter`、索引绑定与续读、合成图适配器 |
+| Domain 四个工具 | [Domain 注册](../../dhub/tools/domain.py) · [Domain Investigator](../../dhub/agents/domain.py) | 绑定知识快照并暴露目录、搜索和原文工具 |
+| Code 六个工具 | [Code 注册](../../dhub/tools/code.py) · [Code Investigator](../../dhub/agents/code.py) | 绑定 Git/CodeGraph 快照并暴露调查工具 |
+| 单项工具与共用逻辑 | [工具文件列表](#1-tool-overview) · [sources/utils.py](../../dhub/sources/utils.py) · [tools/utils/](../../dhub/tools/utils/) | 每个工具一个实现文件；数据源共用路径、匹配、读取逻辑与工具专用分页、范围检查、派单逻辑分开 |
+| 工具注册和模型输入 | [registry.py](../../dhub/tools/registry.py) | 从工具函数签名和文档字符串建立 `StructuredTool` |
+| Tool calling、证据、Trace、预算 | [runtime.py](../../dhub/agents/runtime.py) | `AgentRuntime.investigate`、`call_tool` |
 
-十个资料工具的本地实现或适配契约见上表。真实仓库及复用版 CodeGraph 的接入和验收属于 V0。V1 沿用这些调查工具，Hybrid RAG 根据真实案例的漏检情况另行评估。 [当前状态](current-status.md) · [交接与验收](intranet-poc-handoff.md)
+十个资料工具的本地实现或适配契约见上表。真实仓库及复用版 CodeGraph 的接入和验收属于 V0。V1 沿用这些调查工具，Hybrid RAG 根据真实案例的漏检情况另行评估。 [当前状态](../current-status.md) · [交接与验收](../deployment/intranet-poc-handoff.md)

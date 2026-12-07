@@ -17,4 +17,4 @@
 - 源码路径或 ref 有误时，读仓库条目的 `error` 与 Git 错误。用快照中的 `commit_sha` 核对代码证据。
 - 图索引缺失、加载失败或提交不匹配时，读 `codegraph_reason`，再用 Git 搜索和原文读取核实可以到达的调用路径。
 
-`manager.py` 是组合入口。后端模块负责资料访问，模型参数、查询限制和结果包装由 [tools/](../tools/README.md) 负责。增加来源时，先定义可回溯的页版本、提交或索引身份，再把读取工具接到已有注册入口。内网 provider 和样本验证步骤见 [内网交接](../../docs/intranet-poc-handoff.md)。
+`manager.py` 是组合入口。后端模块负责资料访问，模型参数、查询限制和结果包装由 [tools/](../tools/README.md) 负责。增加来源时，先定义可回溯的页版本、提交或索引身份，再把读取工具接到已有注册入口。内网 provider 和样本验证步骤见 [内网交接](../../docs/deployment/intranet-poc-handoff.md)。

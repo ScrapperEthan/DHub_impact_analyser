@@ -11,6 +11,12 @@
 - 以当前代码、配置和测试核实现有行为。变更职责、入口或工具契约时，同步模块 README 与相关的 `docs/` 说明，保持内网交接可按当前路径执行。
 - 开始接手或联调前查看 [docs/current-status.md](docs/current-status.md)。功能实现、测试结果或内网进度变化时同步更新该文件，区分本地实现、测试通过、内网验证和待确认；其他文档引用该入口，不重复维护动态进度。
 
+## 文档与问题台账
+
+- 测试发现、缺陷、故障复盘和待实施修复统一记录在 [docs/ledger/](docs/ledger/README.md)，按 `YYYY-MM-DD-short-topic.md` 命名、分配唯一 DHUB ID，并维护索引、状态和验收结果；同一事项更新原文件，不另建重复版本。
+- `docs/specs/` 存放版本化正式规格，`docs/validation/` 存放可重复使用的验收标准，`docs/current-status.md` 存放总体进度。修复生效后同步正式契约和模块 README；Ledger 保留问题历史，不作为永久规范的替代。
+- `docs/architecture/` 存放共享架构与工作流，`docs/contracts/` 存放工具/API/Trace 契约，`docs/domain/` 存放业务背景，`docs/deployment/` 存放部署与内网交接，`docs/diagrams/` 存放图。根目录只保留 README 与 current-status；迁移指引是临时兼容文件。新增文档前先判断能否更新现有文档，并维护 [文档导航](docs/README.md) 与相对链接。
+
 ## 前端范围
 
 DHub Impact Analyser 只面向桌面浏览器。前端实现、视觉检查和验收均使用桌面浏览器尺寸。

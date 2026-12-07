@@ -2,7 +2,7 @@
 
 V1 为 BA、Dev、QA 交付按实际调查结果生成的 Checklist。21 条 Investigation Guidelines 用于安排调查。Main 汇总 Domain 和 Code 的英文发现并校验英文评估，再按提交语言生成英文或简体中文说明。两种说明共用英文标题、问题、角色、状态和证据。 [动态 Checklist 规格](dynamic-checklist.md) · [当前 V1 架构](../../../dhub/README.md#当前-v1-架构) · [语言规则](language.md)
 
-评估范围是整个 Decision Hub。首版使用四个耦合域和七个候选模块，领域边界与核查粒度仍需内网案例和需求方确认。FD2 Decisioning Process 用于定位决策步骤。Main 依据 BOE/PROD 背景寻找配置、审批、Promotion、模拟或生产执行的影响，再用本次原文核对。 [理解报告差异](chatgpt-conversation://6b113b04-bd58-83ec-be12-11238fb27540) · [BOE 与 PROD 背景](../../boe-prod-context.md)
+评估范围是整个 Decision Hub。首版使用四个耦合域和七个候选模块，领域边界与核查粒度仍需内网案例和需求方确认。FD2 Decisioning Process 用于定位决策步骤。Main 依据 BOE/PROD 背景寻找配置、审批、Promotion、模拟或生产执行的影响，再用本次原文核对。 [理解报告差异](chatgpt-conversation://6b113b04-bd58-83ec-be12-11238fb27540) · [BOE 与 PROD 背景](../../domain/boe-prod-context.md)
 
 ## 报告章节
 
@@ -32,7 +32,7 @@ QA 场景写清测试前置条件、触发动作和预期断言，并区分当�
 
 ## 报告数据契约
 
-动态 `checklist_assessment` 记录 `schema_version: 2` 和 `template_version: v1-dynamic-1`。`language_policy` 标识英文结构及解释文字的语言规则。历史报告继续按已保存的版本和数据回放。 [现有 API 和报告字段](../../api-ui-trace.md#影响报告约定)
+动态 `checklist_assessment` 记录 `schema_version: 2` 和 `template_version: v1-dynamic-1`。`language_policy` 标识英文结构及解释文字的语言规则。历史报告继续按已保存的版本和数据回放。 [现有 API 和报告字段](../../contracts/api-ui-trace.md#影响报告约定)
 
 | 字段 | 用途 |
 | --- | --- |

@@ -316,6 +316,10 @@ form.addEventListener("submit", async event => {
     });
     if (typeof reply !== "string" || !reply.trim()) throw new Error("The reply was interrupted. Please try again.");
     const follow = isNearLatest();
+    if (activity) {
+      activity.plan.collapse();
+      if (!activity.steps.matches(":focus-within")) activity.steps.open = false;
+    }
     session.turns.push({ user: message, assistant: reply, evidence });
     session.title ||= message.slice(0, 80);
     session.updated_at = new Date().toISOString();

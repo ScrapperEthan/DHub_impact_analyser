@@ -14,6 +14,6 @@
 
 两种适配器都接受带版本路径的根地址或完整协议端点。远程 Responses 需要 HTTPS、API key 和 `LLM_ALLOW_NONLOOPBACK=true`，可以用 `SSL_CERT_FILE` 指定企业 CA。Responses 发送 `store: false`，使用直连。Chat Completions 遵循 HTTPX 的环境代理设置。 [模型配置](../config/README.md)
 
-应用的 NDJSON 流由 FastAPI 根据调查事件生成。网关适配器逐次等待完整模型结果，Agent 统一按运行的剩余时间调用。离线演示由各位 Agent 的离线入口执行。 [API 与 Trace](../../docs/api-ui-trace.md)
+应用的 NDJSON 流由 FastAPI 根据调查事件生成。网关适配器逐次等待完整模型结果，Agent 统一按运行的剩余时间调用。离线演示由各位 Agent 的离线入口执行。 [API 与 Trace](../../docs/contracts/api-ui-trace.md)
 
 新增 provider 时，在独立文件实现客户端接口并加入 `PROVIDERS`。用模拟网关核对正常回复、原生工具调用往返、用量和错误，再核对真实网关支持的模型 ID 与工具协议。 [网关测试](../../tests/README.md)

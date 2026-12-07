@@ -1,18 +1,49 @@
 """Read a bounded source window and produce code evidence."""
 
-from pydantic import StrictInt
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, create_model
+
+from ..config.settings import DEFAULT_CODE_READ_MAX_CHARS
 
 from ..sources.repositories import code_lines
 from ..sources.utils import SourceError, relative_path
 
 
 TRACE_FIELDS = ("repo_id", "path", "start_line", "end_line", "column_offset", "max_chars")
-MAX_CODE_READ_CHARS = 10_000
+MAX_CODE_READ_CHARS = DEFAULT_CODE_READ_MAX_CHARS
+MAX_CODE_READ_LINES = 120
+
+
+def read_file_description(max_chars: int) -> str:
+    return (
+        "Read numbered source lines from the pinned commit. Cite the returned evidence ID. "
+        f"Use max_chars between 1 and {max_chars} (default {max_chars}); "
+        f"each call reads at most {MAX_CODE_READ_LINES} lines. "
+        "For larger files, search for relevant lines and read focused windows. "
+        "If truncated, continue with next_start_line and next_column_offset as start_line "
+        "and column_offset within the requested range."
+    )
+
+
+def read_file_args(max_chars: int) -> type[BaseModel]:
+    """Generate the advertised argument limits from the same run configuration as the reader."""
+    return create_model(
+        "ReadFileArgs",
+        __config__=ConfigDict(extra="forbid"),
+        repo_id=(str, Field(min_length=1, description="Repository ID from the pinned snapshot.")),
+        path=(str, Field(min_length=1, description="Repository-relative file path.")),
+        start_line=(StrictInt, Field(default=1, ge=1, description="First line, one-based.")),
+        end_line=(StrictInt | None, Field(default=None, ge=1, description="Inclusive last line, if needed.")),
+        column_offset=(StrictInt, Field(default=0, ge=0, description="Zero-based character offset on start_line.")),
+        max_chars=(StrictInt, Field(
+            default=max_chars, ge=1, le=max_chars,
+            description=f"Characters per read window, 1 to {max_chars}; omit to use {max_chars}.",
+        )),
+    )
 
 
 def read_file(
     self, repo_id: str, path: str, start_line: StrictInt = 1, end_line: StrictInt | None = None,
-    column_offset: StrictInt = 0, max_chars: StrictInt = MAX_CODE_READ_CHARS,
+    column_offset: StrictInt = 0, max_chars: StrictInt | None = None,
 ) -> dict:
     """Read numbered source lines from the pinned commit. Cite the returned evidence ID.
 
@@ -20,6 +51,10 @@ def read_file(
     next_start_line and next_column_offset to continue within the requested range.
     Use max_chars to collect a small evidence window around the relevant code.
     """
+    limit = self.code_read_max_chars
+    max_chars = limit if max_chars is None else max_chars
+    if type(max_chars) is not int or not 1 <= max_chars <= limit:
+        raise SourceError("invalid_read_size", f"Use max_chars between 1 and {limit}.")
     repo = self._repo(repo_id)
     path = relative_path(path)
     content = code_lines(repo.read(path))
@@ -34,10 +69,8 @@ def read_file(
         or (column_offset and (not content or column_offset >= len(content[start - 1])))
     ):
         raise SourceError("invalid_column_offset", "Use a character offset inside start_line.")
-    if type(max_chars) is not int or not 1 <= max_chars <= MAX_CODE_READ_CHARS:
-        raise SourceError("invalid_read_size", f"Use max_chars between 1 and {MAX_CODE_READ_CHARS}.")
     requested_end = min(end_line, len(content)) if end_line is not None else len(content)
-    end = min(requested_end, start + 119)
+    end = min(requested_end, start + MAX_CODE_READ_LINES - 1)
     next_line = end + 1 if end < len(content) else None
     next_column = 0
     remaining = max_chars

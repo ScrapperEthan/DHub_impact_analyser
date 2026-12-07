@@ -33,7 +33,10 @@
     <form id="requirement-form" class="panel request-panel" novalidate>
       <div class="heading-row">
         <label class="section-title" for="requirement" data-i18n="Change Request">Change Request</label>
-        <button type="button" class="button subtle" id="fill-example" data-i18n="Use Example">Use Example</button>
+        <div class="example-actions">
+          <button type="button" class="button subtle" id="fill-offline-example" data-i18n="Offline Demo Example">Offline Demo Example</button>
+          <button type="button" class="button subtle" id="fill-example" data-i18n="Use Example (Online)">Use Example (Online)</button>
+        </div>
       </div>
       <textarea id="requirement" name="requirement" rows="4" placeholder="Describe the proposed change, affected channels, and expected behavior" data-i18n-placeholder="Describe the proposed change, affected channels, and expected behavior" required></textarea>
       <div class="form-footer">

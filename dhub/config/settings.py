@@ -13,6 +13,7 @@ from .model import LLMConfig
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG = Path(__file__).with_name("settings.yaml")
 MAX_RUN_TIMEOUT = 300
+DEFAULT_CODE_READ_MAX_CHARS = 10_000
 
 
 def _read_yaml(path: Path) -> dict:
@@ -50,6 +51,11 @@ class Settings:
     codegraph_adapter: str = ""
     run_timeout: float = MAX_RUN_TIMEOUT
     llm: LLMConfig = field(default_factory=LLMConfig)
+    code_read_max_chars: int = DEFAULT_CODE_READ_MAX_CHARS
+
+    def __post_init__(self) -> None:
+        if type(self.code_read_max_chars) is not int or self.code_read_max_chars < 1:
+            raise ValueError("DHUB_CODE_READ_MAX_CHARS must be a positive integer")
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -95,6 +101,12 @@ class Settings:
                 ids.add(entry["repo_id"])
                 entry["path"] = str((config_path.parent / entry["path"]).resolve())
         run_timeout = float(setting("DHUB_RUN_TIMEOUT", "run_timeout", str(MAX_RUN_TIMEOUT)))
+        try:
+            code_read_max_chars = int(setting(
+                "DHUB_CODE_READ_MAX_CHARS", "code_read_max_chars", str(DEFAULT_CODE_READ_MAX_CHARS),
+            ))
+        except ValueError:
+            raise ValueError("DHUB_CODE_READ_MAX_CHARS must be a positive integer") from None
         timeout = float(llm_value("TIMEOUT", "40"))
         token_limit = llm_value("MAX_TOKENS")
         max_tokens = int(token_limit) if token_limit else None
@@ -107,6 +119,7 @@ class Settings:
             repositories=repositories,
             codegraph_adapter=setting("DHUB_CODEGRAPH_ADAPTER", "codegraph_adapter"),
             run_timeout=min(run_timeout, MAX_RUN_TIMEOUT),
+            code_read_max_chars=code_read_max_chars,
             llm=LLMConfig(
                 provider=provider, base_url=base_url, api_key=llm_value("API_KEY"), model=model,
                 max_tokens=max_tokens, timeout=timeout, reasoning_effort=llm_value("REASONING_EFFORT"),

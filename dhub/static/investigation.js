@@ -175,6 +175,9 @@ function createPlanView(host, openEvidence) {
 
   return {
     localize: render,
+    collapse() {
+      if (!panel.matches(":focus-within")) panel.open = false;
+    },
     update(plan) {
       if (!plan || plan.version <= (versions.at(-1)?.version || 0)) return;
       const following = !versions.length || selected === versions.length - 1;

@@ -23,7 +23,7 @@ Main 读取 [21 条英文调查指南](checklist_template.json)。每个 Domain 
 | --- | --- |
 | 修改领域、调查指南或状态展示 | 英文调查指南、`ground_checklist()`、[报告渲染](../static/report-view.js) |
 | 新增报告正文或回归字段 | `Report`、[报告提示词](../prompts/main-report.md)、本地化允许字段、离线样例 |
-| 调整证据关联 | `ground_report()`、`ground_checklist()`、实际工具跨度和 [API 约定](../../docs/api-ui-trace.md#影响报告约定) |
+| 调整证据关联 | `ground_report()`、`ground_checklist()`、实际工具跨度和 [API 约定](../../docs/contracts/api-ui-trace.md#影响报告约定) |
 | 处理历史或中文失败 | `language_policy`、`explanation_locale`、`localization_status` 和前端判定 |
 
 报告正文读取外层字段。`report.canonical_assessment` 保存英文评估，外层 `report.evidence` 供两个版本共用。历史报告继续按已保存的模板和语言打开。引用校验证明原文可定位，评审仍须核对原文是否支持具体条件和结论。 [V1 验收](../../docs/validation/v1-acceptance.md)
