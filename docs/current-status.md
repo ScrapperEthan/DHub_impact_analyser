@@ -1,7 +1,7 @@
 # DHub Process Impact Analyser — Current Status
 
 - 更新日期：2026-12-07
-- 当前阶段：V1 动态 Checklist、双语报告、DHUB-001 时间预算与报告收尾及 Communication & Writing V2 的加载契约已通过本地测试；真实内网案例和新版写作质量待验收
+- 当前阶段：V1 动态 Checklist、双语报告、DHUB-001 时间预算与报告收尾及 Communication & Writing V2.1 的加载契约已通过本地测试；真实内网案例和新版写作质量待验收
 - 本地验证范围：以 `0b932eb` 为基线的 DHUB-001 修复和写作升级，覆盖阶段时限、证据保留、双语交付、状态与 Trace 回放及新版写作 Prompt 加载
 - V0 内网交接文档基线：`b21bf19`，包含 V0 验收范围、桌面端约定和内网交接说明。
 
@@ -22,13 +22,15 @@
 | V1 Checklist 报告 | Main 将 21 条英文问题用作调查指南。应用保存独立核查和七个 Domain 的覆盖，支持同角色零至多条及六种状态，并校验同次运行的证据和调查跨度。前端按 Domain 与 BA/Dev/QA 分组，显示实际条数、已核查数和缺口。新版为 `schema_version: 2`、`template_version: v1-dynamic-1`。 [动态 Checklist](specs/v1/dynamic-checklist.md) |
 | V1 调查语言 | 中文需求在分析前标准化为英文，原文单独保存。报告和 Chat 共用英文调查规则，Confluence 检索入口拒绝含中文的关键词并提供英文重试提示。代码与图查询允许真实标识符。离线中文样例映射到同一英文需求，无法标准化的离线输入交付说明和缺口。 [语言规则](specs/v1/language.md) |
 | V1 界面与报告语言 | Main 先生成并校验英文 Canonical Assessment 及证据引用。英文报告复用评估，中文终稿只翻译允许的说明字段。两种报告共用英文结构、状态、证据和回归覆盖。中文生成失败时显示已校验的英文评估并标记运行 `partial`。SQLite 保存统一评估、终稿及同次证据，按报告策略标记兼容历史 V0、V1。 [修订规格](specs/v1/language.md) |
-| 聊天与报告的表达 | Communication & Writing V2 已本地接入：共用 Humanizer / Clear Explain 启发的独立写作规则，Chat 8 组示例，Report 中英文各 9 组配对示例。Chat 跟随对话语言，英文评估解释影响机制和角色核查，中文仅改善冻结评估的获准说明。三个加载入口已通过模拟网关回归测试；真实模型可读性、语义保真与耗时 A/B 待验收。未新增 Agent、模型调用或依赖。 [提示词](../dhub/prompts/README.md#终稿表达规则) |
+| 聊天与报告的表达 | Communication & Writing V2.1 已本地接入：共用 Humanizer / Clear Explain 启发的独立写作规则，新增核心原理、类比边界、具体业务推演、可验证解释、按内容选择图表及报告分层表达。Chat 10 组示例，Report 中英文各 11 组配对示例。Chat 跟随对话语言，英文评估解释影响机制和角色核查，中文仅改善冻结评估的获准说明。三个加载入口已通过模拟网关回归测试；真实模型可读性、语义保真与耗时 A/B 待验收。未新增 Agent、模型调用或依赖。 [提示词](../dhub/prompts/README.md#终稿表达规则) |
 | Web UI 与存储 | 桌面端分析和聊天、流式调查与计划、SQLite 报告及 Trace 回放、浏览器本地聊天会话 |
 | 模型适配 | offline、Responses、Chat Completions 适配器；内网 provider 以实际环境为准 |
 | 自动化测试 | 2026-12-07 本地 `unittest discover -s tests -v` 56/56 和 `pip check` 通过。可控时钟和模拟网关覆盖阶段时限、提前交付、迟到结果隔离、证据复用、降级和诊断，原 Checklist、Chat、离线报告及回放用例通过。 [验收记录](ledger/2026-12-07-v1-time-budget-report-recovery.md#8-处理记录与关闭条件) |
 | 桌面端验收 | 2026-12-04 使用 Playwright 驱动本机 Chrome，在 1440 × 1080 下核对中英文角色分组、六种状态、空 Domain、覆盖说明和计数，并验证证据、Trace、回归场景、界面切换、刷新与历史回放。频控样例生成 9 条核查，Decision Kernel 在 BA、Dev、QA 下各有 2 条。使用离线演示和合成历史、覆盖及失败样本，浏览器日志无应用错误 |
 
-2026-12-07 Communication & Writing V2：以 `0b932eb` 为基线，在已有未提交改动上更新 Prompt、三个加载入口、测试及文档。本地虚拟环境执行 `unittest discover -s tests -v`，56/56 通过（52.552 秒）；模拟网关验证加载顺序、无额外 Writer、英文收尾、中文回退及原有契约。尚未执行真实模型 A/B、内网案例和 BA/Dev/QA 阅读验收；不将自动化通过视为表达质量已提升。 [写作质量验收](validation/v1-acceptance.md#communication--writing-v2-验收)
+2026-12-07 Communication & Writing V2：以 `0b932eb` 为基线，在已有未提交改动上更新 Prompt、三个加载入口、测试及文档。本地虚拟环境执行 `unittest discover -s tests -v`，56/56 通过（52.552 秒）；模拟网关验证加载顺序、无额外 Writer、英文收尾、中文回退及原有契约。尚未执行真实模型 A/B、内网案例和 BA/Dev/QA 阅读验收；不将自动化通过视为表达质量已提升。 [写作质量验收](validation/v1-acceptance.md#communication--writing-v21-验收)
+
+2026-12-07 Communication & Writing V2.1：以 `6f4241a` 为当前 Git 基线，在已接入的三个 Main 写作路径上继续完善五个 Prompt 文件和正式文档，加载顺序、调查工具、Schema、时间预算及本地化字段映射均未改变。全套 `unittest discover -s tests -v` 56/56 通过（64.090 秒），Git diff 格式检查通过。新增盲评阅读任务，真实模型 A/B、实际图示质量、语义保真和 Token/阶段耗时仍待验收。
 
 分析页新增跨渠道客户级频控在线需求示例（中英文），保留原固定离线示例的独立入口。新的在线示例用于 V1 真实资料验收，不改变离线固定报告。
 

@@ -20,7 +20,7 @@
 
 ## 写作质量
 
-模拟网关只验证 Prompt 加载和交付契约。真实模型对照固定问题、证据、模型参数及上下文，比较旧版与新版 Chat/Report 的清晰度、因果解释、行动建议、语义保真、Token 和阶段耗时；中文使用同一冻结评估。见 [写作质量验收](../docs/validation/v1-acceptance.md#communication--writing-v2-验收)。
+模拟网关只验证 Prompt 加载和交付契约。真实模型对照固定问题、证据、模型参数及上下文，比较旧版与新版 Chat/Report 的清晰度、因果解释、行动建议、语义保真、Token 和阶段耗时；中文使用同一冻结评估。盲评读者能否解释核心规则、预测变更前后结果、指出验证条件和执行核查，记录正确性、遗漏与阅读成本。见 [写作质量验收](../docs/validation/v1-acceptance.md#communication--writing-v21-验收)。
 
 ## 桌面端与真实内网
 

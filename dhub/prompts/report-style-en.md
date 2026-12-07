@@ -68,3 +68,17 @@ Premise: A new mandatory configuration attribute is proposed; compatibility with
 Before: Review configuration compatibility.
 
 After: Can existing configurations without the proposed mandatory attribute still be edited and submitted for approval? Check whether validation requires the new attribute for existing records, and whether a default or migration is needed. The compatibility outcome is not yet established.
+
+### 10. Impact and QA assertion — comparable before/after behavior
+Premise: In this proposed test scenario, the cap is 5 contacts, the campaign is currently exempt, and the proposed rule removes the exemption and excludes customers at or above the cap. Other eligibility conditions remain unchanged.
+
+Before: Verify eligibility after the change.
+
+After: With otherwise identical inputs, compare customers with 4 and 5 recorded contacts before and after the proposed change. At 4 contacts, neither rule excludes the customer on frequency grounds. At 5 contacts, the current exemption allows the customer to pass the cap-related check, while the proposed rule excludes the customer on frequency grounds. These are proposed test inputs and assertions, not production settings or executed results.
+
+### 11. Dev conclusion — evidence that distinguishes outcomes
+Premise: A response field may be renamed; an identified consumer reads the field, but its handling of missing fields is unverified.
+
+Before: Assess downstream compatibility and potential failures.
+
+After: The identified consumer reads the response field. If the producer renames it and the consumer requires the original name, the consumer may reject the response. Inspect its deserialization and missing-field handling; test a response containing only the proposed name. Rejection on that input would confirm incompatibility for this consumer; successful handling with equivalent behavior would exclude that specific failure mechanism. Compatibility with other consumers remains outside this check.

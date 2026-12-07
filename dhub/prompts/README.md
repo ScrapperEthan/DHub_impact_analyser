@@ -20,9 +20,11 @@ Runtime Budget 随每次模型请求刷新。Main 和调查员根据阶段时间
 
 ## 终稿表达规则
 
-Communication & Writing V2 是 V1 的表达升级，与七领域 Agent 架构 V2 无关。[共用写作规范](main-writing-common.md) 融合 Humanizer 的自然表达与 [Clear Explain](https://github.com/poulvinay/clear-explain) 的读者导向解释原则，采用项目内独立编写的规则，而非安装第三方运行时或直接拼接 Skill。只由 Main 的 Chat、英文评估（含收尾与修复）和中文本地化加载；不注入 Domain、Code 或需求标准化。
+Communication & Writing V2.1 是 V1 的表达升级，与七领域 Agent 架构 V2 无关。[共用写作规范](main-writing-common.md) 融合 Humanizer 的自然表达与 [Clear Explain](https://github.com/poulvinay/clear-explain) 的读者导向解释原则，采用项目内独立编写的规则，而非安装第三方运行时或直接拼接 Skill。只由 Main 的 Chat、英文评估（含收尾与修复）和中文本地化加载；不注入 Domain、Code 或需求标准化。
 
-Chat 跟随当前对话语言（明确指定优先，无法判断时默认英文），说明结论、机制和实际影响，纠正不成立的前提，用户没理解时换角度解释。保留并扩展为 8 组中英文示例。Report 在英文评估阶段写清因果链、适用范围、证据缺口和 BA、Dev、QA 核查动作，使报告与单项 Checklist 可独立阅读；两种语言风格各提供 9 组配对示例。中文本地化只调整允许字段的语序和表达，不补充英文原文缺失的机制、事实、例子或任务。证据、Schema、状态、覆盖与时间预算优先，不新增润色调用。实际业务判断来自本次读到的原文。旧版 [main-writing.md](main-writing.md) 保留作对照。 [Humanizer 4.0.0](https://github.com/blader/humanizer/blob/a32f24407364c74c812b43c15926d638bee1e072/SKILL.md) · [MIT 许可，Siqi Chen](https://github.com/blader/humanizer/blob/a32f24407364c74c812b43c15926d638bee1e072/LICENSE)
+Chat 跟随当前对话语言（明确指定优先，无法判断时默认英文），说明结论、机制和实际影响，纠正不成立的前提，用户没理解时换角度解释。保留并扩展为 10 组中英文示例，补充核心原理、类比映射与边界、具体输入和结果推演，以及按知识结构选择文字、表格和已支持的 Mermaid/Flowchart.js 图示。Report 在英文评估阶段写清因果链、适用范围、证据缺口和 BA、Dev、QA 核查动作，使报告与单项 Checklist 可独立阅读；按现有字段分层表达摘要、影响机制、核查动作和证据覆盖，必要时对比相同输入下的变更前后行为，明确可证实或排除影响的观察结果。两种语言风格各提供 11 组配对示例。Report 不新增图示字段或 HTML，中文本地化不添加英文评估中没有的推演。中文本地化只调整允许字段的语序和表达，不补充英文原文缺失的机制、事实、例子或任务。证据、Schema、状态、覆盖与时间预算优先，不新增润色调用。实际业务判断来自本次读到的原文。旧版 [main-writing.md](main-writing.md) 保留作对照。 [Humanizer 4.0.0](https://github.com/blader/humanizer/blob/a32f24407364c74c812b43c15926d638bee1e072/SKILL.md) · [MIT 许可，Siqi Chen](https://github.com/blader/humanizer/blob/a32f24407364c74c812b43c15926d638bee1e072/LICENSE)
+
+V2.1 还参考了 [Explain Clearly](https://github.com/FuDesign2008/open-skills/tree/main/skills/explain-clearly) 和 [Explain Code](https://github.com/Fedgutcor/explain-code-skill) 的解释方法，规则及 DHub 示例为项目内独立编写。
 
 修改角色指令时，用模拟网关核对实际加载顺序、工具权限和字段。修改写作规则时，用同一份英文评估对照中英文报告的条件、例外和覆盖。 [V1 验收](../../docs/validation/v1-acceptance.md)
 
