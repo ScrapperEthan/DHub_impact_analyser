@@ -70,7 +70,8 @@ function focusReportItem(node) {
 function createReportView(report, sourceSnapshot, rawRequirement, locale, { openEvidence, viewTool }) {
   const content = document.createDocumentFragment();
   const entries = new Map();
-  const assessment = [1, 2].includes(report.checklist_assessment?.schema_version) ? report.checklist_assessment : null;
+  const incomplete = report.report_status === "evidence_only" || report.report_status === "failed";
+  const assessment = !incomplete && [1, 2].includes(report.checklist_assessment?.schema_version) ? report.checklist_assessment : null;
   const dynamicChecklist = assessment?.schema_version === 2;
   const text = key => tr(key, locale);
   const explanationLocale = usesEnglishChecklist(report) ? report.explanation_locale : locale;
@@ -251,11 +252,25 @@ function createReportView(report, sourceSnapshot, rawRequirement, locale, { open
     return domain;
   }
 
-  if (usesEnglishChecklist(report) && report.localization_status === "failed") {
-    const warning = element("p", "notice", tr("Chinese report localization failed. The verified English assessment is available."));
+  function addNotice(message, issue) {
+    const warning = element("div", "notice");
     warning.lang = uiLocale;
     warning.setAttribute("role", "status");
+    warning.append(element("span", "", tr(message)));
+    if (issue?.error_summary) warning.append(technicalDetails(issue.error_summary));
     content.append(warning);
+  }
+  if (incomplete) {
+    addNotice(report.report_status === "evidence_only"
+      ? "The impact assessment did not complete. Available evidence is shown below."
+      : "The impact assessment did not complete.", report.report_issue);
+  } else if (report.investigation_status === "partial") {
+    addNotice("The assessment is available. Some investigation gaps remain.");
+  }
+  if (!incomplete && usesEnglishChecklist(report) && report.localization_status === "failed") {
+    addNotice(report.report_status === "completed"
+      ? "Chinese report localization failed. The verified English assessment is available."
+      : "Chinese report localization failed. The saved English content is shown.", report.localization_issue);
   }
   if (report.summary) content.append(prose("p", "lead", report.summary));
   const request = section(content, assessment ? "Requirement Information" : "Request and Current Support");

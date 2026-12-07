@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from itertools import accumulate
 from pathlib import Path
 
-from .utils import SourceError, path_in_source, query_tokens, read_source_text
+from .utils import SourceError, check_source_deadline, path_in_source, query_tokens, read_source_text
 
 log = logging.getLogger(__name__)
 HEADING = re.compile(r"^ {0,3}(#{1,6})[ \t]+(\S.*)$")
@@ -152,7 +152,8 @@ def _page_problem(error: Exception, path) -> str:
 
 
 class Knowledge:
-    def __init__(self, manifest: Path | None):
+    def __init__(self, manifest: Path | None, *, deadline: float | None = None):
+        self.deadline = deadline
         self.documents: dict[tuple[str, str], Document] = {}
         self.snapshot_id: str | None = None
         self.error: str | None = None
@@ -160,6 +161,7 @@ class Knowledge:
         if manifest is None:
             self.error = "Configure a local Markdown export manifest."
             return
+        check_source_deadline(deadline)
         try:
             raw = read_source_text(manifest, MAX_MARKDOWN_BYTES)
             data = json.loads(raw)
@@ -173,6 +175,7 @@ class Knowledge:
 
         digest = hashlib.sha256(raw.encode("utf-8"))
         for row_number, row in enumerate(rows, 1):
+            check_source_deadline(deadline)
             if not isinstance(row, dict):
                 self.skipped_pages.append({"row": row_number, "reason": "The manifest row is not an object."})
                 continue

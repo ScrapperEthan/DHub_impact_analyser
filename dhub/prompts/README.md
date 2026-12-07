@@ -6,19 +6,23 @@
 
 | 调用 | 公共前缀之后的文件 | 用途 |
 | --- | --- | --- |
-| Main Chat | [BOE/PROD](boe-prod-context.md) → [规划](main-plan.md) → [Chat 写作](main-writing-chat.md) → [Chat 交付](main-chat.md) | 英文调查，可按对话语言回复 |
+| Main Chat | [BOE/PROD](boe-prod-context.md) → [规划](main-plan.md) → [共用写作](main-writing-common.md) → [Chat 写作](main-writing-chat.md) → [Chat 交付](main-chat.md) | 英文调查，可按对话语言回复 |
 | 需求标准化 | [BOE/PROD](boe-prod-context.md) → [标准化](main-normalize-requirement.md) | 在线将含中文等非拉丁文字的需求转换为英文。调用无工具，原文供引用与回看 |
-| 英文 Canonical Assessment | [BOE/PROD](boe-prod-context.md) → [规划](main-plan.md) → [Report 写作](main-writing-report.md) → [英文风格](report-style-en.md) → [评估](main-report.md) | 附 Report Schema，使用英文需求与调查指南，形成具体核查与覆盖草稿 |
+| 英文 Canonical Assessment | [BOE/PROD](boe-prod-context.md) → [规划](main-plan.md) → [共用写作](main-writing-common.md) → [Report 写作](main-writing-report.md) → [英文风格](report-style-en.md) → [评估](main-report.md) | 附 Report Schema，使用英文需求与调查指南，形成具体核查与覆盖草稿 |
 | Domain | [业务调查](domain.md) | 用英文术语找 Confluence 原文，返回规则、例外、证据和代码线索 |
 | Code | [代码调查](code.md) | 核对固定提交下的实现、调用、配置和测试 |
 | 英文终稿 | 直接使用已校验评估 | 保留英文 Checklist 与解释 |
-| 中文终稿 | [Report 写作](main-writing-report.md) → [中文风格](report-style-zh.md) → [字段映射](main-report-localize.md) | 无工具调用，只接收可翻译的说明字段。程序合并结果 |
+| 中文终稿 | [共用写作](main-writing-common.md) → [Report 写作](main-writing-report.md) → [中文风格](report-style-zh.md) → [字段映射](main-report-localize.md) | 无工具调用，只接收可翻译的说明字段。程序合并结果 |
 
 英文评估阶段接收 `investigation_guidelines` 和资料快照。21 条指南用于规划和补查。Main 在 `checklist_assessment.modules[].checks` 提交独立问题，并在 `coverage` 记录实际覆盖与缺口。终稿按提交语言呈现已校验结果。离线中文样例匹配内置需求，报告说明由样例代码提供。 [动态 Checklist 规格](../../docs/specs/v1/dynamic-checklist.md) · [离线样例](../reports/demo.py)
 
+Runtime Budget 随每次模型请求刷新。Main 和调查员根据阶段时间及实际剩余调用优先核对高影响和跨组件问题。英文收尾与格式修复使用已有计划、findings、证据和缺口，在各自截止时间内交付。 [阶段预算](../agents/README.md#预算与结束状态)
+
 ## 终稿表达规则
 
-Chat 说明与问题直接相关的结论和条件，使用 6 组中英文写作示例。Report 先用共享原则写清因果、适用范围、证据缺口和 BA、Dev、QA 的核查动作，再按语言组织正文。两种 Report 风格各提供 7 组配对示例。实际业务判断来自本次读到的原文。旧版 [main-writing.md](main-writing.md) 保留作对照。 [Humanizer 4.0.0](https://github.com/blader/humanizer/blob/a32f24407364c74c812b43c15926d638bee1e072/SKILL.md) · [MIT 许可，Siqi Chen](https://github.com/blader/humanizer/blob/a32f24407364c74c812b43c15926d638bee1e072/LICENSE)
+Communication & Writing V2 是 V1 的表达升级，与七领域 Agent 架构 V2 无关。[共用写作规范](main-writing-common.md) 融合 Humanizer 的自然表达与 [Clear Explain](https://github.com/poulvinay/clear-explain) 的读者导向解释原则，采用项目内独立编写的规则，而非安装第三方运行时或直接拼接 Skill。只由 Main 的 Chat、英文评估（含收尾与修复）和中文本地化加载；不注入 Domain、Code 或需求标准化。
+
+Chat 跟随当前对话语言（明确指定优先，无法判断时默认英文），说明结论、机制和实际影响，纠正不成立的前提，用户没理解时换角度解释。保留并扩展为 8 组中英文示例。Report 在英文评估阶段写清因果链、适用范围、证据缺口和 BA、Dev、QA 核查动作，使报告与单项 Checklist 可独立阅读；两种语言风格各提供 9 组配对示例。中文本地化只调整允许字段的语序和表达，不补充英文原文缺失的机制、事实、例子或任务。证据、Schema、状态、覆盖与时间预算优先，不新增润色调用。实际业务判断来自本次读到的原文。旧版 [main-writing.md](main-writing.md) 保留作对照。 [Humanizer 4.0.0](https://github.com/blader/humanizer/blob/a32f24407364c74c812b43c15926d638bee1e072/SKILL.md) · [MIT 许可，Siqi Chen](https://github.com/blader/humanizer/blob/a32f24407364c74c812b43c15926d638bee1e072/LICENSE)
 
 修改角色指令时，用模拟网关核对实际加载顺序、工具权限和字段。修改写作规则时，用同一份英文评估对照中英文报告的条件、例外和覆盖。 [V1 验收](../../docs/validation/v1-acceptance.md)
 

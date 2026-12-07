@@ -2,7 +2,9 @@
 # Project paths are relative to the DHub checkout, or absolute.
 data_mode: demo
 db_path: .local/runs.sqlite3
-run_timeout: 300
+run_timeout: 600
+report_reserved_seconds: 60
+localization_reserved_seconds: 40
 code_read_max_chars: 10000   # Default and maximum characters per read_file window
 confluence_manifest: null   # Project example: data/confluence/manifest.json
 repositories_file: null     # Project example: data/repositories.json
@@ -12,7 +14,7 @@ llm:
   provider: null            # Defaults to offline for demo, openai_chat for project
   base_url: null
   model: null
-  timeout: 40
+  timeout: 60
   max_tokens: null
   reasoning_effort: null
   allow_nonloopback: false

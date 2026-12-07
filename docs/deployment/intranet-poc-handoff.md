@@ -141,9 +141,11 @@ codegraph_adapter: intranet_codegraph:create_adapter
 
 ### 区分失败与部分完成
 
-- `partial`：Main 交付了报告，但调查受限，例如资料或索引不可用、工具失败、预算或时限用尽。缺口写在 `open_questions`。
-- `failed`：Main 的模型调用失败（网关 HTTP 错误、连接失败、请求超时）或两次都没有返回符合结构的报告。运行的 `error` 带上网关返回的错误说明，API key 会被遮盖。失败前登记的证据仍保留在报告的 `evidence` 中。
+- `partial` 可来自正式报告仍有调查缺口、中文生成失败或仅完成取证。先看 `report_status`，再结合 `investigation_status`、`localization_status` 和 `open_questions` 判断可用范围。
+- `failed` 时检查运行的 `error`、`phase.issue` 和 `llm.finished`。这些记录含阶段、实际预算、错误类别和脱敏原因。正式报告生成失败时，已登记的证据可按 `evidence_only` 保存并回放。
 - 工具失败在 Trace 行内显示错误码，展开可看原因。同样的 `error`、`message` 和恢复提示会返回给调查员，派单结果中的 `tool_errors` 让 Main 判断重试、改查或记录缺口。
 - Git 失败保留 Git 自己的说明，例如 `Git said: fatal: detected dubious ownership`。服务账号与仓库属主不同时，按提示设置 `safe.directory`。
+
+检查站点 YAML、`.env` 和进程变量中实际生效的时限。在线默认总时限 600 秒、英文预留 60 秒、中文额外预留 40 秒，单次模型调用默认 60 秒。旧站点可能显式设置了较短值。使用同一跨渠道频控样例复验英文、中文及短预算收尾。 [配置优先级](../../dhub/config/README.md) · [V1 阶段验收](../validation/v1-acceptance.md#阶段预算与降级交付)
 
 V0 完整证据链验收的标志是一份使用**内网实际 Confluence、LLM、Git 提交和复用版 CodeGraph** 生成的可回放影响报告，且关键结论能定位到真实文档和源码。验收后更新 [Current Status](../current-status.md)，不要将单次报告生成成功等同于完整证据链验收。用 [PoC 验收](../validation/v0-acceptance.md#项目资料上的评估) 扩展真实案例覆盖。

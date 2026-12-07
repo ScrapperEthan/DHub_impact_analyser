@@ -10,12 +10,17 @@
 
 | 改动 | 测试入口 | 核对内容 |
 | --- | --- | --- |
-| Agent、提示词、规划、网关和报告 | [test_poc.py](test_poc.py) | 共享英文调查、查询重试、规范化与终稿的调用隔离、预算、证据、跨语言结构一致性、中文失败回退与旧记录 |
+| Agent、提示词、规划、网关和报告 | [test_poc.py](test_poc.py) | 共享英文调查、写作 Prompt 的三个加载路径及顺序、查询重试、规范化与终稿的调用隔离、预算、证据、跨语言结构一致性、中文失败回退与旧记录 |
+| 阶段时限、报告收尾与诊断 | [test_run_budget.py](test_run_budget.py) | 配置优先级、可控时钟、三 Agent 动态预算、批调用停止、迟到结果隔离、英文修复、中文失败诊断、证据窗口复用 |
 | 动态 Checklist、领域覆盖与引用校验 | [test_checklist.py](test_checklist.py) | 零至多条核查、六种状态、独立 ID、证据与跨度校验、已尝试的空领域、部分覆盖和雷达计数 |
 | Confluence 或 Git 搜索、原文窗口 | [test_search.py](test_search.py) | Manifest、章节定位、英文查询限制、搜索排序、Git 范围、长行和失败原因 |
 | CodeGraph 适配器、索引和图窗口 | [test_codegraph.py](test_codegraph.py) | 提交绑定、身份变化、查询验证、分页、超时、覆盖与 Trace |
 
 只跑某个文件可加 `-p`，例如 `-p test_search.py`。修改共用运行入口后，跑全套测试，再从离线样例比较一次计划、证据、终稿和刷新回放。
+
+## 写作质量
+
+模拟网关只验证 Prompt 加载和交付契约。真实模型对照固定问题、证据、模型参数及上下文，比较旧版与新版 Chat/Report 的清晰度、因果解释、行动建议、语义保真、Token 和阶段耗时；中文使用同一冻结评估。见 [写作质量验收](../docs/validation/v1-acceptance.md#communication--writing-v2-验收)。
 
 ## 桌面端与真实内网
 

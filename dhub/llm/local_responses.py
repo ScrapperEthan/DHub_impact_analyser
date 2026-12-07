@@ -64,8 +64,13 @@ class LocalResponses:
             transport=self.transport, timeout=min(self.config.timeout, timeout), trust_env=False, verify=self.verify,
         ) as client:
             data = post_json(client, self.endpoint, self.config.api_key, payload)
+        usage = data.get("usage")
+        usage = usage if isinstance(usage, dict) else {}
         if data.get("status") not in (None, "completed"):
-            raise LLMError("The model gateway returned an incomplete Responses result.")
+            details = data.get("incomplete_details")
+            if isinstance(details, dict) and details.get("reason") == "max_output_tokens":
+                return ChatResult({"role": "assistant", "content": None}, usage, truncated=True)
+            raise LLMError("The model gateway returned an incomplete Responses result.", code="gateway_protocol")
         try:
             output = data["output"]
             if not isinstance(output, list):
@@ -88,7 +93,6 @@ class LocalResponses:
             message = {"role": "assistant", "content": "\n".join(text) or None}
             if calls:
                 message.update(tool_calls=calls, _responses_output=output)
-            usage = data.get("usage") or {}
-            return ChatResult(message, usage if isinstance(usage, dict) else {})
+            return ChatResult(message, usage)
         except (KeyError, TypeError, ValueError):
-            raise LLMError("The model gateway returned an invalid Responses result.") from None
+            raise LLMError("The model gateway returned an invalid Responses result.", code="gateway_protocol") from None

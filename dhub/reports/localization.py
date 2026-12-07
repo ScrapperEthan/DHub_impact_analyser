@@ -5,7 +5,8 @@ from collections import Counter
 from collections.abc import Callable
 from copy import deepcopy
 
-from .locale import ReportLocale, fixed_chinese_explanation
+from .impact import Report, ground_report
+from .locale import ReportLocale, chinese_limitation, fixed_chinese_explanation
 
 LANGUAGE_POLICY = "english-checklist-v1"
 
@@ -59,13 +60,33 @@ def _path_key(path: tuple) -> str:
     return ".".join(map(str, path))
 
 
-def _validate_translation(source: str, value: object) -> str:
+def _known_path(path: object, value: dict) -> bool:
+    if not isinstance(path, str) or len(path) > 120:
+        return False
+    # Only echo paths present in the frozen assessment, never arbitrary keys from the model.
+    for part in path.split("."):
+        if isinstance(value, dict) and part in value:
+            value = value[part]
+        elif isinstance(value, list) and part.isascii() and part.isdecimal() and int(part) < len(value):
+            value = value[int(part)]
+        else:
+            return False
+    return True
+
+
+class LocalizationError(ValueError):
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+def _validate_translation(path: str, source: str, value: object) -> str:
     if not isinstance(value, str) or not value.strip():
-        raise ValueError("Every explanation must have a non-empty translation.")
+        raise LocalizationError("invalid_schema", f"{path}: Expected a non-empty translation.")
     if re.search(r"[a-z]{2,}", source) and not _HAN.search(value):
-        raise ValueError("The explanations must be written in Simplified Chinese.")
+        raise LocalizationError("localization_language", f"{path}: Expected Simplified Chinese text.")
     if Counter(_PROTECTED.findall(source)) != Counter(_PROTECTED.findall(value)):
-        raise ValueError("Keep the original IDs, identifiers, and literal numbers in each explanation.")
+        raise LocalizationError("localization_literals", f"{path}: Keep the original IDs, identifiers, and literal numbers.")
     return value.strip()
 
 
@@ -74,6 +95,7 @@ def render_assessment(
     translate: Callable[[dict[str, str]], dict[str, str]] | None = None,
     fixed: dict[str, str] | None = None,
     localization_failed: bool = False,
+    check_deadline: Callable[[], None] | None = None,
 ) -> dict:
     # Evidence is shared by both presentations and stored once for this run.
     assessment = {key: value for key, value in canonical.items() if key != "evidence"}
@@ -85,6 +107,8 @@ def render_assessment(
         resolved = {}
         pending = {}
         for path, english in fields.items():
+            if check_deadline:
+                check_deadline()
             known = fixed.get(english) or fixed_chinese_explanation(english)
             if known:
                 resolved[path] = known
@@ -92,13 +116,24 @@ def render_assessment(
                 pending[_path_key(path)] = english
         if pending:
             if translate is None:
-                raise ValueError("Chinese explanations are unavailable for this assessment.")
+                raise LocalizationError("localization_unavailable", "Chinese explanations are unavailable for this assessment.")
             translated = translate(pending)
-            if not isinstance(translated, dict) or translated.keys() != pending.keys():
-                raise ValueError("Return translations for exactly the supplied explanation paths.")
+            if not isinstance(translated, dict):
+                raise LocalizationError("invalid_schema", "Return a translations object.")
+            if translated.keys() != pending.keys():
+                missing = sorted(pending.keys() - translated.keys())
+                extra = translated.keys() - pending.keys()
+                detail = f" Missing ({len(missing)}): {', '.join(missing[:3])}." if missing else ""
+                if extra:
+                    known = sorted(path for path in extra if _known_path(path, assessment))[:3]
+                    detail += f" Unexpected paths: {len(extra)}." + (f" Affected fields: {', '.join(known)}." if known else "")
+                raise LocalizationError("localization_paths", "Translation paths did not match." + detail)
             for path, english in fields.items():
                 if path not in resolved:
-                    resolved[path] = _validate_translation(english, translated[_path_key(path)])
+                    if check_deadline:
+                        check_deadline()
+                    key = _path_key(path)
+                    resolved[path] = _validate_translation(key, english, translated[key])
         for path, text in resolved.items():
             parent = presentation
             for key in path[:-1]:
@@ -106,6 +141,8 @@ def render_assessment(
             parent[path[-1]] = text
         explanation_locale = "zh-CN"
 
+    if check_deadline:
+        check_deadline()
     return {
         **presentation,
         "evidence": canonical["evidence"],
@@ -113,4 +150,32 @@ def render_assessment(
         "explanation_locale": explanation_locale,
         "localization_status": "failed" if localization_failed else "complete",
         "canonical_assessment": assessment,
+    }
+
+
+def render_unassessed(
+    requirement: str, normalized: str | None, locale: ReportLocale, evidence: dict[str, dict],
+    limits: list[str], *, investigation_status: str, issue: dict | None = None,
+) -> dict:
+    count = len(evidence)
+    draft = Report(
+        requirement_summary="See the original request.",
+        summary=("This run gathered partial evidence. See the sources and trace for details."
+                 if count else "This run found no traceable document or code evidence."),
+        coverage=[f"Evidence records read · {count}."],
+        open_questions=limits,
+    )
+    presentation = ground_report(draft, evidence, requirement=requirement)
+    if locale == "zh-CN":
+        for path, english in _fields(presentation, _EXPLANATIONS):
+            if text := (fixed_chinese_explanation(english) or chinese_limitation(english)):
+                parent = presentation
+                for key in path[:-1]:
+                    parent = parent[key]
+                parent[path[-1]] = text
+    return {
+        **presentation, "normalized_requirement": normalized,
+        "language_policy": LANGUAGE_POLICY, "explanation_locale": locale, "localization_status": "not_applicable",
+        "investigation_status": investigation_status, "report_status": "evidence_only" if count else "failed",
+        **({"report_issue": issue} if issue else {}),
     }

@@ -6,7 +6,7 @@
 
 | ID | 事项 | 优先级 | 状态 | 记录日期 |
 | --- | --- | --- | --- | --- |
-| DHUB-001 | [V1 Time Budget 与报告生成降级修复](2026-12-07-v1-time-budget-report-recovery.md) | P0 | Open | 2026-12-07 |
+| DHUB-001 | [V1 Time Budget 与报告生成降级修复](2026-12-07-v1-time-budget-report-recovery.md) | P0 | Local verified（待内网复测） | 2026-12-07 |
 
 ## 使用约定
 

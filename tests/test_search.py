@@ -9,7 +9,7 @@ from time import monotonic
 from unittest.mock import patch
 
 from dhub.agents.domain import DomainKnowledgeInvestigator
-from dhub.agents.runtime import AgentRuntime, run_deadline
+from dhub.agents.runtime import AgentRuntime, RunBudget
 from dhub.config import Settings
 from dhub.sources.documents import Knowledge
 from dhub.sources.manager import Sources
@@ -260,7 +260,7 @@ class SearchRuntimeTest(unittest.TestCase):
         sources = Sources()
         settings = Settings()
         events = []
-        runtime = AgentRuntime(settings, sources, sources.snapshot(), events.append, deadline=run_deadline(settings))
+        runtime = AgentRuntime(settings, sources, sources.snapshot(), events.append, budget=RunBudget.start(settings))
         investigator = DomainKnowledgeInvestigator(runtime)
         runtime.offline = False
 
@@ -301,7 +301,7 @@ class SearchRuntimeTest(unittest.TestCase):
         sources = Sources()
         settings = Settings()
         events = []
-        runtime = AgentRuntime(settings, sources, sources.snapshot(), events.append, deadline=run_deadline(settings))
+        runtime = AgentRuntime(settings, sources, sources.snapshot(), events.append, budget=RunBudget.start(settings))
         tools = sources.code.toolset()
         for _ in range(2):
             with runtime.agent_span("code", "Check source", "main") as span:

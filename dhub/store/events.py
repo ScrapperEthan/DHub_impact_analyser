@@ -18,6 +18,8 @@ TRACE_FIELDS = {
     "output_summary",
     "error_code",
     "error_summary",
+    "phase",
+    "task_id",
 }
 RUN_SPAN = {"span_id": "run", "parent_span_id": None, "agent_id": None}
 

@@ -283,11 +283,12 @@ class CodeGraphSession:
             raise SourceError("codegraph_index_changed", "CodeGraph returned results for a different index. Use Git tools.")
         captured = _capture(result, deadline)
         _check_deadline(deadline)
-        result_id = None
-        if captured.status != "unavailable":
-            result_id = uuid4().hex
+        result_id = uuid4().hex if captured.status != "unavailable" else None
+        page = self._page(repo.repo_id, result_id, captured, 0, limit, max_chars)
+        _check_deadline(deadline)
+        if result_id is not None:
             self.results[result_id] = (repo.repo_id, captured)
-        return self._page(repo.repo_id, result_id, captured, 0, limit, max_chars)
+        return page
 
     def read_result(self, result_id: str, offset: int, limit: int, max_chars: int) -> dict:
         if result_id not in self.results:

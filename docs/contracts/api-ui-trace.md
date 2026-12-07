@@ -8,7 +8,7 @@ FastAPI 接收需求并运行 LangGraph。单进程后台执行分析，SQLite �
 
 | 方法与路径 | 契约 |
 | --- | --- |
-| `POST /api/runs` | 接收 `{"requirement":"…","locale":"zh-CN"}`。省略 `locale` 时默认 `en`，其他语言值或空白需求返回 `422`。创建记录后返回 `202` 和 `{run_id, status}` |
+| `POST /api/runs` | 接收 `{"requirement":"…","locale":"zh-CN"}`。省略 `locale` 时默认 `en`。其他语言值、空白需求或在线分析的适用预留之和达到总时限时返回 `422`。创建记录后返回 `202` 和 `{run_id, status}` |
 | `GET /api/runs?limit=50` | 按创建时间倒序返回 `{"runs":[…]}`，每项含 `run_id`、`requirement`（前 300 字符）、`data_mode`、`status`、`created_at`、`finished_at` 和已保存的 `locale`，不含报告和 Trace。`limit` 为 1–200 |
 | `GET /api/runs/{run_id}` | 返回运行记录、已保存的 `locale`、`source_snapshot`、`report` 和可读的 `error`（如有）。报告生成前 `report` 为 `null`。V0 记录可缺少 `locale` |
 | `GET /api/runs/{run_id}/events?after_seq=0` | 返回序号大于 `after_seq` 的事件，按 `seq` 递增。响应包含 `events` 和 `next_after_seq`，空列表沿用游标。可以用固定页长分批读取 |
@@ -21,9 +21,9 @@ FastAPI 接收需求并运行 LangGraph。单进程后台执行分析，SQLite �
 | 运行状态 | 含义 |
 | --- | --- |
 | `queued` / `running` | 已接收，等待执行或调查进行中 |
-| `succeeded` | 已交付有效报告。报告可以包含覆盖范围内仍需业务方确认的问题 |
-| `partial` | 调查或报告生成受限，已有可用结果。报告解释资料、预算和其他覆盖缺口。中文本地化失败时提示并展示英文评估 |
-| `failed` | 模型没有交付报告，例如网关错误、连接失败、请求超时或报告两次不符合结构。`error` 写明原因并遮盖凭证。失败前登记的证据保留在 `report.evidence`，Trace 仍可查看 |
+| `succeeded` | 已交付通过校验的正式评估，适用的生成阶段完成 |
+| `partial` | 已有可用结果，包括正式报告仍有调查缺口、中文失败而保留英文评估、仅完成取证，以及离线非样例的受限结果 |
+| `failed` | 未交付可用评估或证据，或运行被中断。`error` 给出简短原因，Trace 仍可查看 |
 
 流式接口使用 `application/x-ndjson`，每个 UTF-8 JSON 对象占一行。分析页断线后从最近的 `seq` 继续，刷新可用相同 `run_id` 回放计划与 Trace。服务端在同一事务中保存报告（如有）、运行终态和 `run.finished`。进程重启后，中断运行进入 `failed`，打开的调用以中断原因结尾，已有事件可回看。
 
@@ -42,8 +42,13 @@ FastAPI 接收需求并运行 LangGraph。单进程后台执行分析，SQLite �
 | `regression_scenarios[]` | 情景、触发条件、当前预期、拟议预期和依据。可关联已有测试。证据未确定的预期留空或注明假设 |
 | `coverage` 与 `open_questions[]` | 已调查资料、不完整来源和待业务方或开发者确认的问题 |
 | `checklist_assessment` | V1 的版本化 Checklist，包含需求信息、雷达、各 Domain 的动态核查与覆盖、波及面、待澄清问题、跨团队依赖和签字项。`schema_version: 2`、`template_version: v1-dynamic-1` 使用动态分组；旧固定题目以 `schema_version: 1` 回放，V0 可缺少此对象 |
-| `canonical_assessment` | 已校验的英文评估。包含相同的 Checklist、结论、覆盖及 `normalized_requirement`。通过外层 `evidence` 解析同次运行的证据引用 |
-| `language_policy`、`explanation_locale`、`localization_status` | `english-checklist-v1` 使用固定英文标题、字段、模块、问题和标签。`explanation_locale` 为实际说明语言。若中文本地化失败，分别为 `en` 和 `failed`，运行记录的 `locale` 仍为提交时的语言。无策略标记的历史报告沿用原视图 |
+| `canonical_assessment` | 已校验的英文评估。包含相同的 Checklist、结论、覆盖及 `normalized_requirement`。通过外层 `evidence` 解析同次运行的证据引用。未完成正式评估时省略 |
+| `investigation_status` | `complete` 表示调查阶段完成，`partial` 表示阶段受限或报告记录了调查缺口，`not_started` 表示未进入调查 |
+| `report_status` | `completed` 表示通过 Schema、语言和引用校验的正式评估，允许零条影响项。`evidence_only` 表示只保存可用证据及缺口，`failed` 表示没有正式评估或可用证据 |
+| `language_policy`、`explanation_locale`、`localization_status` | `english-checklist-v1` 使用固定英文 Checklist。`explanation_locale` 为实际说明语言。中文本地化成功为 `complete`，失败为 `failed` 并显示英文评估。英文交付与降级调查结果为 `not_applicable`。运行记录的 `locale` 保持提交时的语言 |
+| `report_issue`、`localization_issue` | 出现失败时记录 `phase`、`error_code` 和经过限长的 `error_summary`。详细的阶段时间与异常类别可在 Trace 查看 |
+
+阶段状态随报告存储，`run.finished.output_summary` 也包含这三个字段。历史运行可能缺少阶段状态，仍按保存值回放。接收端仅在 `report_status` 明确为 `completed` 时据此确认正式评估完成。
 
 `kind` 可为 `process`、`business_rule`、`code`、`configuration`、`test`、`downstream` 或 `conflict`。`effect` 可为 `direct_change`（拟议变更直接触及）、`indirect_effect`（输入输出或依赖可能受影响）或 `verify`（需要进一步核对）。影响项的 `status` 可为 `confirmed`、`potential` 或 `unknown`。`confirmed` 表示该影响有当前资料支持，拟议行为以预期表述。`potential` 写明推断和条件，`unknown` 写清所缺证据。已确认的影响和现有能力判断须有能够打开或定位的证据。
 
@@ -58,7 +63,7 @@ FastAPI 接收需求并运行 LangGraph。单进程后台执行分析，SQLite �
 
 后端检查证据 ID、读取来源和快照一致性，并保留足够上下文供人核对。前端在链接不可用时仍展示可复制的版本、章节或行号定位。
 
-原文工具与证据条目使用同一读取窗口。有脱敏时使用等长掩码并标记 `redacted`。代码证据字段中的字符偏移从 0 开始，终点为开区间。Main 收到的证据预览另以 `excerpt_truncated` 标记。
+原文工具与证据条目使用同一读取窗口。有脱敏时使用等长掩码并标记 `redacted`。代码证据字段中的字符偏移从 0 开始，终点为开区间。Main 收到的证据预览另以 `excerpt_truncated` 标记。重复读取可复用证据 ID，证据的 `tool_span_id` 和 `task_id` 保留首次登记的来源，后续任务可在各自的 `plan.tasks[].evidence_ids` 引用同一条证据。
 
 ## Trace 事件
 
@@ -67,7 +72,7 @@ FastAPI 接收需求并运行 LangGraph。单进程后台执行分析，SQLite �
 | 字段或规则 | 用途 |
 | --- | --- |
 | `run_id`、`seq`、`at` | 分析事件附有运行 ID、连续递增序号及 ISO 8601 时间 |
-| `type` | `run.started`、`run.finished`、`agent.started`、`agent.finished`、`tool.started`、`tool.finished`、`plan.updated`、聊天的 `chat.evidence` 或聊天终态 |
+| `type` | `run.started`、`run.finished`、`agent.started`、`agent.finished`、`tool.started`、`tool.finished`、`plan.updated`、`llm.finished`、`phase.issue`、聊天的 `chat.evidence` 或聊天终态 |
 | `span_id`、`parent_span_id`、`agent_id` | 关联同一事件对和调用层级。Run 是根。`agent_id` 为 `main`、`domain`、`code`，Run 事件可为空 |
 | `status`、`elapsed_ms` | 开始时为 `running`。结束时记录实际结果和耗时。工具结束可为 `succeeded`、`partial`、`failed` 或 `timeout` |
 | `stage` 或 `tool_name` | Agent 任务摘要或实际工具名。重复调用各有自己的 `span_id` |
@@ -93,6 +98,10 @@ FastAPI 接收需求并运行 LangGraph。单进程后台执行分析，SQLite �
 ```
 
 Trace 的可见内容限于执行事实和获准展示的业务摘要。服务端在保存事件前过滤凭证、敏感参数和长原文，前端按文本安全显示。工具尚在运行时可看到开始事件，工具失败时同一行显示失败原因。前端按 `seq` 去重并用 `span_id` 合并开始和结束事件。
+
+`llm.finished` 是单条模型往返事件。`phase` 标识 `normalization`、`investigation`、`report` 或 `localization`，`parent_span_id` 关联当前 Agent 调用，显式任务另带 `task_id`。`input_summary` 记录运行内 `call` 序号、操作、调用前阶段及总预算、实际 `timeout_ms` 和可用调用计数。`output_summary` 记录调用后预算、模型返回的工具调用数和 `usage`，不可用值为 `null`。`elapsed_ms` 是客户端往返耗时。`phase.issue` 记录实际阶段（含 `preparation`）、异常类型、剩余预算和分类错误，涵盖格式、语言、受保护值、非法工具调用、截断、网关及单次、阶段、全局超时。诊断排除完整提示词、模型输出和原始网关响应正文。分析事件按 SQLite 游标回放，聊天事件随当轮请求发送。
+
+重复读取的 `tool.finished.output_summary` 带 `cache_hit: true`、`original_tool_span_id` 和复用的 `evidence_ids`。工具调用轨迹仍可逐次查看。
 
 CodeGraph 查询与续读用 `result_ref` 关联 Trace。Trace 记录来源名称、返回量、捕获量、续读状态、截断和警告数量。原始查询、图正文、provider 警告文本和可续读的 `result_id` 留在调查工具调用中。`retrieval_coverage` 将实际搜索和图状态传给 Main。
 

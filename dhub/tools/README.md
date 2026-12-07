@@ -1,5 +1,7 @@
 # Tools
 
+运行时在调查阶段内执行资料工具。同次运行重复读取完全相同的文档或源码窗口时复用证据 ID，Trace 记下原调用和命中，后续任务仍可关联该证据。 [工具与 Trace 契约](../../docs/contracts/expected-tools.md#5-evidence-errors-and-trace)
+
 目录下的同名 Python 文件定义模型可调用的工具。[registry.py](registry.py) 把函数及可选的 `args_schema`、Trace 字段和证据构造函数绑定成 `ToolDefinition`。
 
 | 调用方 | 入口 | 可以做什么 |

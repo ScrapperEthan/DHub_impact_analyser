@@ -2,6 +2,7 @@
 
 import re
 from pathlib import Path, PurePosixPath
+from time import monotonic
 
 
 DEMO_ROOT = Path(__file__).resolve().parents[2] / "demo"
@@ -14,6 +15,11 @@ class SourceError(Exception):
     def __init__(self, code: str, message: str):
         super().__init__(message)
         self.code = code
+
+
+def check_source_deadline(deadline: float | None) -> None:
+    if deadline is not None and monotonic() >= deadline:
+        raise SourceError("source_timeout", "The source operation reached its time limit.")
 
 
 def describe_error(error: BaseException | str, limit: int = 240) -> str:

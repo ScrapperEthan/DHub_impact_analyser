@@ -2,6 +2,8 @@
 
 每轮聊天或分析创建一个 `Sources`。它加载版本化的 Confluence Markdown、固定 Git 提交，并尝试绑定与提交匹配的 CodeGraph 索引。两位 Investigator 使用同一份快照。
 
+准备和读取沿用当次调查的截止时间。Git 和支持 deadline 的 CodeGraph 适配器接收原生限制，Markdown 在页之间检查预算。外部操作若在截止后完成，其返回值无法进入运行快照或证据表。 [阶段预算](../agents/README.md#预算与结束状态)
+
 | 要修改 | 入口 |
 | --- | --- |
 | Demo 和项目模式选用哪些来源 | [manager.py](manager.py)。这里创建来源及工具实例，输出供页面和 Agent 核对的 `source_snapshot` |

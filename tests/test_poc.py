@@ -16,7 +16,7 @@ from unittest.mock import patch
 import httpx
 from fastapi.testclient import TestClient
 
-from dhub.agents.runtime import TIME_LIMIT, TOOL_LIMIT, run_deadline
+from dhub.agents.runtime import TOOL_LIMIT, RunBudget
 from dhub.analyzer import DEMO_REQUIREMENT, analyze
 from dhub.app import create_app
 from dhub.config import LLMConfig, Settings
@@ -69,9 +69,9 @@ class ChatGateway(HTTPServer):
         assert user_data["requirement"] == DEMO_REQUIREMENT or "task" in user_data
         if "# Impact assessment — canonical English report" in prompt:
             self.assert_system_prompt(messages, "main-report.md")
-            assert user_data["source_tool_budget"] == 50
             assert user_data["snapshot"]["knowledge"]["status"] == "available"
-            if len(messages) == 2:
+            if len(messages) == 2 and "\nPhase: investigation\n" in prompt:
+                assert "Remaining global source tool calls: 50" in prompt
                 self.assessment_inputs.append(user_data)
             return self.analyze(messages, tools)
         if tools:
@@ -129,9 +129,17 @@ class ChatGateway(HTTPServer):
     def analyze(self, messages, tools):
         reason = "Verified the current exemption"
         results = [json.loads(message["content"]) for message in messages if message["role"] == "tool"]
-        available_ids = [row["evidence_id"] for result in results for row in result["evidence"]]
+        prompt = messages[0]["content"]
+        finalizing = "\nPhase: report\n" in prompt
+        if finalizing:
+            assert not tools and "generated checklist questions in English" in prompt
+            data = json.loads(messages[1]["content"])
+            available_ids = [row["evidence_id"] for row in data["evidence"]]
+            first_span = data["investigation_span_ids"][0]
+        else:
+            available_ids = [row["evidence_id"] for result in results for row in result["evidence"]]
         assert available_ids == list(self.evidence_ids.values())
-        if len(results) < len(ANALYSIS_TASKS):
+        if not finalizing and len(results) < len(ANALYSIS_TASKS):
             assert set(tools) == MAIN_TOOLS
             name, question = ANALYSIS_TASKS[len(results)]
             self.calls.append(name)
@@ -141,7 +149,7 @@ class ChatGateway(HTTPServer):
                     "function": {"name": name, "arguments": json.dumps({"question": question})},
                 }],
             }
-        if messages[-1]["role"] == "tool":
+        if not finalizing:
             self.calls.append("report:invalid")
             return self._json_message({"report": {
                 "requirement_summary": "Frequency Cap change", "summary": "Investigation summary",
@@ -151,8 +159,6 @@ class ChatGateway(HTTPServer):
                 }]}]},
             }})
 
-        assert messages[-1]["role"] == "system" and "generated checklist questions in English" in messages[-1]["content"]
-        assert not tools
         self.calls.append("report")
         return self._json_message({
             "report": {
@@ -187,7 +193,7 @@ class ChatGateway(HTTPServer):
                             "check_id": "M05-DEV-DEPLOYMENT", "role": "Dev", "status": "unknown",
                             "question": "Which deployed override value applies to Outbound?", "scope": "Deployment settings",
                             "conclusion": "The deployment value remains unverified.",
-                            "investigation_span_ids": [results[0]["investigation_span_ids"][0], "not-a-span"],
+                            "investigation_span_ids": [first_span, "not-a-span"],
                         }, {
                             "check_id": "M05-DEV-OUTBOUND", "role": "Dev", "status": "potential",
                             "question": "Does Outbound call the shared Frequency Cap function?",
@@ -226,19 +232,22 @@ class ChatGateway(HTTPServer):
         assert messages[0]["role"] == "system"
         files = ("common.md", "glossary.md")
         if name == "main-chat.md":
-            files += ("boe-prod-context.md", "main-plan.md", "main-writing-chat.md")
+            files += ("boe-prod-context.md", "main-plan.md", "main-writing-common.md", "main-writing-chat.md")
         elif name == "main-report.md":
-            files += ("boe-prod-context.md", "main-plan.md", "main-writing-report.md", "report-style-en.md")
+            files += ("boe-prod-context.md", "main-plan.md", "main-writing-common.md",
+                      "main-writing-report.md", "report-style-en.md")
         elif name == "main-normalize-requirement.md":
             files += ("boe-prod-context.md",)
         elif name == "main-report-localize.md":
-            files += ("main-writing-report.md", "report-style-zh.md")
+            files += ("main-writing-common.md", "main-writing-report.md", "report-style-zh.md")
         expected = "\n\n".join(
             (PROMPT_DIR / filename).read_text(encoding="utf-8").strip()
             for filename in (*files, name)
         )
-        actual = messages[0]["content"]
+        actual, budget_marker, budget = messages[0]["content"].partition("\n\n[Runtime Budget")
+        assert budget_marker and "Remaining phase time" in budget and "[Runtime Budget" not in budget
         if name == "main-report.md":
+            actual = actual.partition("\n\nFinalization:")[0]
             prompt, separator, schema = actual.partition("\n\nReport JSON Schema:\n")
             assert prompt == expected and separator
             parsed = json.loads(schema)
@@ -541,6 +550,7 @@ class ModelFailureTest(unittest.TestCase):
         self.assertEqual((status, detail, report["localization_status"], report["explanation_locale"]), ("partial", None, "failed", "en"))
         self.assertEqual(report["current_support"], {"status": "change_required", "evidence_ids": ["E1"], "reason": ""})
         self.assertEqual(report["canonical_assessment"]["summary"], report["summary"])
+        self.assertIn("current_support.status", report["localization_issue"]["error_summary"])
         evidence, = report["evidence"]
         self.assertEqual(evidence["evidence_id"], "E1")
         self.assertEqual([event["tool_name"] for event in events if event["type"] == "tool.started"], ["read_document"])
@@ -872,11 +882,11 @@ class ProjectRepositoryTest(unittest.TestCase):
 
 
 class AgentBudgetTest(unittest.TestCase):
-    def test_deadline_defaults_to_five_minutes_and_allows_shorter_overrides(self):
+    def test_deadline_defaults_to_ten_minutes_and_accepts_the_configured_limit(self):
         with patch("dhub.agents.runtime.monotonic", return_value=10):
-            self.assertEqual(run_deadline(Settings()), 310)
-            self.assertEqual(run_deadline(Settings(run_timeout=3600)), 310)
-            self.assertEqual(run_deadline(Settings(run_timeout=70)), 80)
+            self.assertEqual(RunBudget.start(Settings()).deadline, 610)
+            self.assertEqual(RunBudget.start(Settings(run_timeout=3600)).deadline, 3610)
+            self.assertEqual(RunBudget.start(Settings(run_timeout=70)).deadline, 80)
 
     def test_fifty_source_tools_across_thirteen_delegations(self):
         delegations = 0
@@ -922,6 +932,15 @@ class AgentBudgetTest(unittest.TestCase):
         blocked, release = Event(), Event()
 
         def chat(messages, tools, *, timeout):
+            if "\nPhase: report\n" in messages[0]["content"]:
+                self.assertIsNone(tools)
+                data = json.loads(messages[1]["content"])
+                self.assertEqual([entry["evidence_id"] for entry in data["evidence"]], ["E1"])
+                return ChatResult(ChatGateway._json_message({"report": {
+                    "requirement_summary": "Change Frequency Cap",
+                    "summary": "The shared code was located before the investigation timed out.",
+                    "current_support": {"status": "change_required", "evidence_ids": ["E1"]},
+                }}), {})
             response = next(script, None)
             if response is None:
                 blocked.set()
@@ -929,7 +948,7 @@ class AgentBudgetTest(unittest.TestCase):
                 response = {"role": "assistant", "content": "late response"}
             return ChatResult(response, {})
 
-        settings = Settings(run_timeout=3, llm=LLMConfig(provider="openai_chat"))
+        settings = Settings(run_timeout=3, report_reserved_seconds=0.8, llm=LLMConfig(provider="openai_chat"))
         events = []
         try:
             with patch("dhub.agents.runtime.create_client", return_value=SimpleNamespace(chat=chat)):
@@ -938,7 +957,8 @@ class AgentBudgetTest(unittest.TestCase):
                 self.assertLess(time.monotonic() - start, 5)
             self.assertTrue(blocked.is_set())
             self.assertEqual(status, "partial")
-            self.assertIn(TIME_LIMIT, report["open_questions"])
+            self.assertEqual(report["report_status"], "completed")
+            self.assertIn("The investigation reached its time limit.", report["open_questions"])
             evidence, = report["evidence"]
             self.assertEqual(evidence["path"], "decision/frequency.py")
             self.assertEqual(events[-1]["type"], "agent.finished")
@@ -965,7 +985,9 @@ class PoCTest(unittest.TestCase):
         self.assertEqual(events[0]["type"], "run.started")
         self.assertEqual(events[-1]["type"], "run.finished")
         starts = {event["span_id"]: event for event in events if event["type"].endswith(".started")}
-        finishes = {event["span_id"]: event for event in events if event["type"].endswith(".finished")}
+        finishes = {event["span_id"]: event for event in events if event["type"] in {
+            "run.finished", "agent.finished", "tool.finished",
+        }}
         self.assertEqual(starts.keys(), finishes.keys())
         self.assertEqual({event["agent_id"] for event in events if event["type"] == "agent.started"},
                          {"main", "domain", "code"})
@@ -1170,8 +1192,9 @@ class PoCTest(unittest.TestCase):
                 gateway.shutdown()
                 thread.join()
 
-        self.assertEqual(snapshot["status"], "succeeded", snapshot)
+        self.assertEqual(snapshot["status"], "partial", snapshot)
         report = snapshot["report"]
+        self.assertEqual(report["report_status"], "completed")
         self.assertEqual(report["summary"], "网关生成的影响报告")
         self.assertEqual(report["canonical_assessment"]["summary"], "Gateway-generated impact report")
         modules = {row["module_id"]: row for row in report["checklist_assessment"]["modules"]}
@@ -1200,6 +1223,13 @@ class PoCTest(unittest.TestCase):
             "read_file", "read_document", "read_file", "read_document",
         ])
         self.assertNotIn("test-token", json.dumps(events))
+        model_events = [event for event in events if event["type"] == "llm.finished"]
+        self.assertEqual([event["input_summary"]["call"] for event in model_events], list(range(1, len(model_events) + 1)))
+        self.assertEqual({event["run_id"] for event in model_events}, {snapshot["run_id"]})
+        self.assertEqual({event["phase"] for event in model_events}, {"normalization", "investigation", "report", "localization"})
+        self.assertEqual(events[-1]["output_summary"], {
+            "investigation_status": "partial", "report_status": "completed", "localization_status": "complete",
+        })
 
     def test_legacy_fixed_checklists_replay_from_sqlite(self):
         with TemporaryDirectory() as directory:

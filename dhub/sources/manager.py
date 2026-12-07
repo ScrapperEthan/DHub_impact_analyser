@@ -12,7 +12,7 @@ from ..tools.domain import DomainTools
 from .codegraph import BoundCodeGraphAdapter, CodeGraphAdapter, DemoCodeGraph
 from .documents import Knowledge
 from .repositories import Repository
-from .utils import DEMO_ROOT
+from .utils import DEMO_ROOT, check_source_deadline
 
 log = logging.getLogger(__name__)
 
@@ -38,7 +38,8 @@ class Sources:
                 for repo_id in ("fixture-decision", "fixture-channel")
             ]
         start = monotonic()
-        self.knowledge = Knowledge(Path(manifest_path).resolve() if manifest_path else None)
+        check_source_deadline(deadline)
+        self.knowledge = Knowledge(Path(manifest_path).resolve() if manifest_path else None, deadline=deadline)
         log.info(
             "Knowledge snapshot: %s, %d pages, %d skipped, %.2f s",
             self.knowledge.error or "available", len(self.knowledge.documents),
@@ -46,6 +47,7 @@ class Sources:
         )
         self.repositories: dict[str, Repository] = {}
         for entry in repositories or []:
+            check_source_deadline(deadline)
             repo = Repository(
                 repo_id=entry["repo_id"], root=Path(entry["path"]).resolve(),
                 ref=entry.get("ref") or "HEAD", synthetic=data_mode == "demo", deadline=deadline,
@@ -59,6 +61,7 @@ class Sources:
                 repo.repo_id, repo.commit_sha or "unavailable", len(repo.files), monotonic() - start,
             )
             self.repositories[repo.repo_id] = repo
+        check_source_deadline(deadline)
         self.codegraph = DemoCodeGraph(self.repositories) if data_mode == "demo" else codegraph
         self.domain = DomainTools(self.knowledge)
         start = monotonic()

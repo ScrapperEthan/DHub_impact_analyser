@@ -115,12 +115,13 @@ function renderRun(run) {
   const { snapshot, status } = run;
   const report = snapshot?.report;
   const englishChecklist = usesEnglishChecklist(report);
+  const incomplete = report?.report_status === "evidence_only" || report?.report_status === "failed";
   const explanationLocale = englishChecklist ? report.explanation_locale : run.locale;
   setTag(statusTag, status, tr(run.unavailable ? "Run unavailable" : label(statuses, status)));
   setTag(modeTag, snapshot?.data_mode, tr(label(modes, snapshot?.data_mode)));
   runLabel.textContent = tr("Run") + " " + run.id;
-  reportTitle.textContent = tr("Impact Report", englishChecklist ? "en" : uiLocale);
-  reportTitle.lang = englishChecklist ? "en" : uiLocale;
+  reportTitle.lang = englishChecklist && !incomplete ? "en" : uiLocale;
+  reportTitle.textContent = tr(incomplete ? "Investigation Result" : "Impact Report", reportTitle.lang);
   reportLanguage.hidden = !Object.hasOwn(localeNames, explanationLocale);
   reportLanguage.textContent = reportLanguage.hidden ? "" : tr("Report language") + " · " + localeNames[explanationLocale];
 
@@ -135,7 +136,7 @@ function renderRun(run) {
   }
 
   const locale = englishChecklist ? "en" : (run.locale || uiLocale);
-  const noticeLocale = report.localization_status === "failed" ? uiLocale : null;
+  const noticeLocale = report.report_status || report.localization_status === "failed" ? uiLocale : null;
   const signature = JSON.stringify([locale, noticeLocale, report, snapshot.source_snapshot]);
   if (signature === run.reportSignature) return;
   run.reportSignature = signature;

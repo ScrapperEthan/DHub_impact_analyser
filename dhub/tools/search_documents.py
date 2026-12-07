@@ -3,7 +3,7 @@
 import re
 
 from ..sources.documents import Document, Section
-from ..sources.utils import SourceError, match_excerpt, query_tokens
+from ..sources.utils import SourceError, check_source_deadline, match_excerpt, query_tokens
 from .utils.document_scope import document_coverage, matches_scope
 from .utils.language import require_english_query
 from .utils.paging import bounded_size, search_page
@@ -37,6 +37,7 @@ def search_documents(
     folded_query = query.casefold()
     hits = []
     for doc in self.knowledge.documents.values():
+        check_source_deadline(self.knowledge.deadline)
         metadata = doc.metadata
         if (
             (page_id and metadata["page_id"] != page_id)

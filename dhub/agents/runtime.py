@@ -8,21 +8,24 @@ from collections.abc import Callable
 from concurrent.futures import Future
 from contextlib import contextmanager
 from contextvars import copy_context
+from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 from threading import Thread
 from time import monotonic
-from typing import TYPE_CHECKING, TypedDict, TypeVar
+from typing import TYPE_CHECKING, Literal, TypedDict, TypeVar
 from uuid import uuid4
 
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic import ValidationError
 
-from ..config import MAX_RUN_TIMEOUT, Settings
+from ..config import Settings
 from ..llm import LLMError, create_client
-from ..sources.utils import SourceError
+from ..sources.utils import SourceError, relative_path
+from ..tools.read_document import MAX_DOCUMENT_READ_CHARS
 from ..tools.registry import ToolDefinition
 from ..tools.utils.language import has_non_english_prose
+from ..tools.utils.paging import bounded_size
 
 if TYPE_CHECKING:
     from ..sources.manager import Sources
@@ -36,6 +39,7 @@ SEARCH_TOOLS = {"search_code", "search_documents"}
 GRAPH_TOOLS = {"codegraph_explore", "codegraph_read_result"}
 MAX_SEARCH_HISTORY = 8
 TIME_LIMIT = "The run reached its time limit."
+INVESTIGATION_CUTOFF = "The investigation stopped near its time limit."
 TOOL_LIMIT = f"The run reached the limit of {MAX_RUN_TOOLS} source tool calls."
 BUDGET_MESSAGE = "No call budget or time remains for this request. Finish from existing evidence and state the gap."
 DEFAULT_HINT = "Adjust the arguments or use another source tool, or record the gap."
@@ -63,6 +67,8 @@ VERBATIM_FINDING_FIELDS = frozenset({
     "possible_identifiers", "config_keys",
 })
 T = TypeVar("T")
+Phase = Literal["preparation", "normalization", "investigation", "report", "localization"]
+TIMEOUT_CODES = {"global_timeout", "phase_timeout", "call_timeout"}
 
 
 def token_usage(usage: dict) -> dict[str, int]:
@@ -101,15 +107,76 @@ def json_object(content: str | None) -> dict:
         text = text.split("\n", 1)[1][:-3].strip()
     try:
         value = json.loads(text)
-    except ValueError:
-        raise LLMError("The model did not return a valid JSON object.") from None
+    except (ValueError, RecursionError):
+        raise LLMError("The model did not return a valid JSON object.", code="invalid_json") from None
     if not isinstance(value, dict):
-        raise LLMError("The model response must be a JSON object.")
+        raise LLMError("The model response must be a JSON object.", code="invalid_json")
     return value
 
 
-def run_deadline(settings: Settings) -> float:
-    return monotonic() + min(settings.run_timeout, MAX_RUN_TIMEOUT)
+@dataclass(frozen=True)
+class RunBudget:
+    started_at: float
+    deadline: float
+    report_reserve: float
+    localization_reserve: float
+
+    @classmethod
+    def start(cls, settings: Settings, locale: str | None = None) -> "RunBudget":
+        report, localization = settings.report_reserves(locale)
+        start = monotonic()
+        return cls(start, start + settings.run_timeout, report, localization)
+
+    def phase_deadline(self, phase: Phase) -> float:
+        if phase == "localization":
+            return self.deadline
+        english_deadline = self.deadline - self.localization_reserve
+        if phase == "report":
+            return english_deadline
+        return english_deadline - self.report_reserve
+
+    def model_deadline(self, phase: Phase) -> float:
+        reserve = {"report": self.report_reserve, "localization": self.localization_reserve}.get(phase, 0)
+        # Leave time inside each reserved phase for validation and terminal writes.
+        return self.phase_deadline(phase) - min(1.0, reserve / 10)
+
+    def remaining(self, phase: Phase, now: float) -> float:
+        return max(0.0, self.phase_deadline(phase) - now)
+
+    def timeout(self, phase: Phase, now: float | None = None) -> LLMError:
+        now = monotonic() if now is None else now
+        if now >= self.deadline:
+            return LLMError(TIME_LIMIT, code="global_timeout")
+        label = {
+            "preparation": "Source preparation", "normalization": "Requirement normalization",
+            "investigation": "The investigation", "report": "The English report", "localization": "Chinese localization",
+        }[phase]
+        return LLMError(f"{label} reached its time limit.", code="phase_timeout")
+
+    def timing(self, phase: Phase, now: float) -> dict[str, int]:
+        return {
+            "remaining_total_ms": round(max(0, self.deadline - now) * 1000),
+            "remaining_phase_ms": round(self.remaining(phase, now) * 1000),
+        }
+
+
+def phase_issue(
+    emit: Callable[[dict], None], budget: RunBudget, phase: Phase, span: str, error: Exception,
+    *, parent: str, reason: str, agent: str = "main", operation: str | None = None, task_id: str | None = None,
+) -> dict:
+    code = getattr(error, "code", "invalid_schema")
+    issue = {"phase": phase, "error_code": code, "error_summary": reason}
+    details = {"exception_type": type(error).__name__, **budget.timing(phase, monotonic())}
+    if operation:
+        details["operation"] = operation
+    emit({
+        **issue, "type": "phase.issue", "agent_id": agent, "span_id": span, "parent_span_id": parent,
+        "status": "timeout" if code in TIMEOUT_CODES else "partial" if code == "investigation_cutoff" else "failed",
+        "output_summary": details,
+        **({"task_id": task_id} if task_id else {}),
+    })
+    log.warning("%s%s (%s) · %s · %s", phase, f"/{operation}" if operation else "", code, reason, details)
+    return issue
 
 
 def run_before_deadline(deadline: float, operation: Callable[..., T], /, *args, **kwargs) -> T:
@@ -133,6 +200,10 @@ def run_before_deadline(deadline: float, operation: Callable[..., T], /, *args, 
         if result.done() and monotonic() < deadline:
             raise
         raise RunDeadlineExceeded(TIME_LIMIT) from None
+    except Exception:
+        if monotonic() >= deadline:
+            raise RunDeadlineExceeded(TIME_LIMIT) from None
+        raise
     if monotonic() >= deadline:
         raise RunDeadlineExceeded(TIME_LIMIT)
     return value
@@ -148,7 +219,7 @@ class State(TypedDict, total=False):
 
 class AgentRuntime:
     def __init__(
-        self, settings: Settings, sources: "Sources", snapshot: dict, emit: Callable[[dict], None], *, deadline: float,
+        self, settings: Settings, sources: "Sources", snapshot: dict, emit: Callable[[dict], None], *, budget: RunBudget,
     ):
         self.sources = sources
         self.snapshot = snapshot
@@ -156,7 +227,7 @@ class AgentRuntime:
         self.settings = settings
         self.offline = settings.llm.provider == "offline"
         self.client = None if self.offline else create_client(settings.llm)
-        self.deadline = deadline
+        self.budget = budget
         self.evidence: dict[str, dict] = {}
         self.limits: list[str] = []
         # Set when the model could not deliver the run's final output, as opposed to a bounded gap.
@@ -166,6 +237,9 @@ class AgentRuntime:
         self._retrieval_coverage: dict[str, list[dict]] = defaultdict(list)
         self._tool_errors: dict[str, list[dict]] = defaultdict(list)
         self.source_span_ids: list[str] = []
+        self._read_cache: dict[tuple, dict] = {}
+        self._evidence_by_tool: dict[str, str] = {}
+        self._evidence_by_task: dict[str, dict[str, None]] = defaultdict(dict)
         self.tool_count = 0
         self.span_count = 0
         self._span_tasks: dict[str, str] = {}
@@ -189,7 +263,29 @@ class AgentRuntime:
             self.limits.append(text)
 
     def remaining(self) -> float:
-        return self.deadline - monotonic()
+        return self.budget.remaining("investigation", monotonic())
+
+    def can_investigate(self) -> bool:
+        window = self.budget.phase_deadline("investigation") - self.budget.started_at
+        return self.remaining() > min(12, window / 10)
+
+    def check_phase(self, phase: Phase) -> None:
+        now = monotonic()
+        if now >= self.budget.phase_deadline(phase):
+            raise self.budget.timeout(phase, now)
+
+    def within_phase(self, phase: Phase, operation: Callable[..., T], /, *args, **kwargs) -> T:
+        try:
+            return run_before_deadline(self.budget.phase_deadline(phase), operation, *args, **kwargs)
+        except RunDeadlineExceeded:
+            raise self.budget.timeout(phase) from None
+
+    def issue(self, phase: Phase, parent: str, error: Exception, *, agent: str = "main", operation: str | None = None) -> dict:
+        return phase_issue(
+            self.emit, self.budget, phase, self.new_span("issue"), error, parent=parent,
+            reason=self.safe_text(" ".join(str(error).split()), 240), agent=agent, operation=operation,
+            task_id=self._span_tasks.get(parent),
+        )
 
     def new_span(self, prefix: str) -> str:
         self.span_count += 1
@@ -263,6 +359,19 @@ class AgentRuntime:
                 status = "partial"
             self.emit({**meta, "type": "agent.finished", "status": status, "elapsed_ms": int((monotonic() - start) * 1000)})
 
+    def _link_evidence(self, evidence_id: str, span: str, agent_span: str) -> None:
+        self._evidence_by_tool[span] = evidence_id
+        if task_id := self._span_tasks.get(agent_span):
+            self._evidence_by_task[task_id][evidence_id] = None
+
+    def task_evidence(self, task_id: str) -> list[str]:
+        return list(self._evidence_by_task.get(task_id, {}))
+
+    def evidence_since(self, source_start: int) -> list[dict]:
+        ids = dict.fromkeys(self._evidence_by_tool[span] for span in self.source_span_ids[source_start:]
+                            if span in self._evidence_by_tool)
+        return [self.evidence[evidence_id] for evidence_id in ids]
+
     def record_evidence(self, evidence: dict, span: str, agent_span: str) -> str:
         evidence_id = f"E{len(self.evidence) + 1}"
         task_id = self._span_tasks.get(agent_span)
@@ -272,19 +381,40 @@ class AgentRuntime:
             "tool_span_id": span,
             **({"task_id": task_id} if task_id is not None else {}),
         }
+        self._link_evidence(evidence_id, span, agent_span)
         return evidence_id
+
+    def _read_key(self, name: str, definition: ToolDefinition, arguments: dict) -> tuple | None:
+        if name not in {"read_document", "read_file"}:
+            return None
+        try:
+            args = definition.tool.args_schema.model_validate(arguments).model_dump()
+            if name == "read_document":
+                doc = self.sources.knowledge.document(args["page_id"], args["version"])
+                section = doc.section(args["section"], args["section_id"])
+                return (name, doc.metadata["page_id"], doc.metadata["version"], section.section_id if section else None,
+                        max(0, args["offset"]), bounded_size(args["limit"], MAX_DOCUMENT_READ_CHARS))
+            repo = self.sources.repositories[args["repo_id"]]
+            return (name, repo.repo_id, repo.commit_sha, relative_path(args["path"]), args["start_line"],
+                    args["end_line"], args["column_offset"], args["max_chars"])
+        except (KeyError, SourceError, ValidationError):
+            # The actual tool reports validation and source errors in its normal Trace.
+            return None
 
     def call_tool(
         self, agent: str, parent: str, tools: dict[str, ToolDefinition], name: str, arguments: dict, *, delegation: bool = False,
     ) -> dict:
         if not self.has_tool_budget():
-            self.note(TIME_LIMIT if self.remaining() <= 0 else TOOL_LIMIT)
+            self.note(str(self.budget.timeout("investigation")) if self.remaining() <= 0 else TOOL_LIMIT)
             return {"error": "budget_exhausted", "message": BUDGET_MESSAGE}
         definition = tools.get(name)
         if definition is None:
             self.note("The model requested a tool outside this investigator's toolset.")
             return {"error": "unknown_tool", "message": "Use one of the tools offered in this request.", "available_tools": sorted(tools)}
         if delegation:
+            if not self.can_investigate():
+                self.note(INVESTIGATION_CUTOFF)
+                return {"error": "budget_exhausted", "message": BUDGET_MESSAGE}
             try:
                 return definition.tool.invoke(arguments)
             except (TypeError, ValueError, ValidationError):
@@ -293,9 +423,15 @@ class AgentRuntime:
                     "error": "invalid_arguments",
                     "message": "Send a non-empty question and, when a plan exists, a task_id from that plan.",
                 }
-        self.tool_count += 1
-        if self.tool_count == MAX_RUN_TOOLS:
-            self.note(TOOL_LIMIT)
+        read_key = self._read_key(name, definition, arguments)
+        if self.remaining() <= 0:
+            self.note(str(self.budget.timeout("investigation")))
+            return {"error": "budget_exhausted", "message": BUDGET_MESSAGE}
+        cached = self._read_cache.get(read_key) if read_key is not None else None
+        if cached is None:
+            self.tool_count += 1
+            if self.tool_count == MAX_RUN_TOOLS:
+                self.note(TOOL_LIMIT)
         span = self.new_span("tool")
         self.source_span_ids.append(span)
         start = monotonic()
@@ -310,15 +446,33 @@ class AgentRuntime:
         status = "succeeded"
         graph_call = name in GRAPH_TOOLS
         try:
-            result = run_before_deadline(self.deadline, definition.tool.invoke, arguments)
-            if definition.evidence_factory:
-                result = self.source_window_for_model(result)
-                if evidence := definition.evidence_factory(result):
-                    if result.get("redacted"):
-                        evidence["redacted"] = True
-                    evidence_id = self.record_evidence(evidence, span, parent)
-                    result = {**result, "evidence_ids": [evidence_id]}
-                    output["evidence_ids"] = [evidence_id]
+            deadline = self.budget.phase_deadline("investigation")
+            if monotonic() >= deadline:
+                raise RunDeadlineExceeded(TIME_LIMIT)
+            if cached is not None:
+                evidence_id, = cached["evidence_ids"]
+                self._link_evidence(evidence_id, span, parent)
+                result = {**cached, "cache_hit": True, "original_tool_span_id": self.evidence[evidence_id]["tool_span_id"]}
+            else:
+                result = run_before_deadline(deadline, definition.tool.invoke, arguments)
+                if definition.evidence_factory:
+                    result = self.source_window_for_model(result)
+                    evidence = definition.evidence_factory(result)
+                    if monotonic() >= deadline:
+                        raise RunDeadlineExceeded(TIME_LIMIT)
+                    if evidence:
+                        if result.get("redacted"):
+                            evidence["redacted"] = True
+                        evidence_id = self.record_evidence(evidence, span, parent)
+                        result = {**result, "evidence_ids": [evidence_id]}
+                        if read_key is not None:
+                            self._read_cache[read_key] = result
+            if result.get("evidence_ids"):
+                output["evidence_ids"] = result["evidence_ids"]
+            if result.get("cache_hit"):
+                output.update(cache_hit=True, original_tool_span_id=result["original_tool_span_id"])
+            if read_key is not None and result.get("truncated"):
+                result = {**result, "hint": "Continue from the returned continuation offsets or read a narrower window."}
             for key in ("results", "lines"):
                 if isinstance(result.get(key), list):
                     output["count"] = len(result[key])
@@ -361,8 +515,11 @@ class AgentRuntime:
             status = "timeout" if "timeout" in error_code.lower() else "failed"
         except TimeoutError as exc:
             if isinstance(exc, RunDeadlineExceeded):
-                self.note(TIME_LIMIT)
-            error_code, error_summary, status = "timeout", "The tool call timed out.", "timeout"
+                error = self.budget.timeout("investigation")
+                error_code, error_summary = error.code, str(error)
+            else:
+                error_code, error_summary = "timeout", "The tool call timed out."
+            status = "timeout"
         except ValidationError as exc:
             problems = exc.errors(include_input=False, include_context=False, include_url=False)
             if name == "read_file" and problems and all(problem["loc"] == ("max_chars",) for problem in problems):
@@ -416,32 +573,85 @@ class AgentRuntime:
         self._tool_errors[parent].append({key: failure[key] for key in ("tool", "error", "message", "status", "input")})
         return failure
 
-    def chat(self, messages: list[dict], tools: list[dict] | None = None, *, agent: str = "main") -> dict:
+    def chat(
+        self, messages: list[dict], tools: list[dict] | None = None, *, span: str, agent: str = "main",
+        phase: Phase = "investigation", operation: str = "model turn", counts: dict[str, int] | None = None,
+    ) -> dict:
+        start = monotonic()
+        phase_deadline = self.budget.model_deadline(phase)
+        deadline = min(phase_deadline, start + self.settings.llm.timeout)
+        timeout = deadline - start
+        if timeout <= 0:
+            raise self.budget.timeout(phase, start)
+        before = self.budget.timing(phase, start)
+        remaining_calls = MAX_RUN_TOOLS - self.tool_count
+        block = [
+            "[Runtime Budget — authoritative, refreshed for this model call]",
+            f"Phase: {phase}",
+            f"Remaining total time: {before['remaining_total_ms'] / 1000:.3f}s",
+            f"Remaining phase time: {before['remaining_phase_ms'] / 1000:.3f}s",
+            f"Reserved English report time: {self.budget.report_reserve:g}s",
+            f"Reserved Chinese localization time: {self.budget.localization_reserve:g}s",
+        ]
+        if phase == "investigation":
+            block.append(f"Remaining global source tool calls: {remaining_calls}")
+            block.extend(f"Remaining {name}: {value}" for name, value in (counts or {}).items())
+            block.append("Prioritize unresolved high-impact questions. Avoid duplicate reads. "
+                         "When time is low, finish with the findings and gaps already identified.")
+        system_prompt = {**messages[0], "content": messages[0]["content"] + "\n\n" + "\n".join(block)}
+        request = [system_prompt, *messages[1:]]
         self.llm_calls += 1
         call = self.llm_calls
-        start = monotonic()
+        usage = {}
+        tool_calls = None
+        error = None
         try:
-            result = run_before_deadline(self.deadline, self.client.chat, messages, tools, timeout=self.remaining())
+            result = run_before_deadline(deadline, self.client.chat, request, tools, timeout=timeout)
+            usage = token_usage(result.usage)
+            tool_calls = len(result.message.get("tool_calls") or [])
+            if result.truncated:
+                raise LLMError("The model response reached its output token limit.", code="token_limit")
+            return result.message
         except RunDeadlineExceeded:
-            self.llm_seconds += monotonic() - start
-            log.warning("LLM call %d (%s) stopped at the run time limit after %.2f s", call, agent, monotonic() - start)
-            self.note(TIME_LIMIT)
-            raise LLMError(TIME_LIMIT) from None
+            error = (self.budget.timeout(phase) if deadline == phase_deadline else
+                     LLMError("The model request reached its time limit.", code="call_timeout"))
+            raise error from None
         except LLMError as exc:
-            self.llm_seconds += monotonic() - start
-            log.warning("LLM call %d (%s) failed after %.2f s: %s", call, agent, monotonic() - start, exc)
+            error = exc
             raise
-        elapsed = monotonic() - start
-        self.llm_seconds += elapsed
-        usage = token_usage(result.usage)
-        for key, value in usage.items():
-            self.token_usage[key] = self.token_usage.get(key, 0) + value
-        log.info(
-            "LLM call %d (%s) %.2f s, %d messages, %d tools, %d tool calls, tokens %s", call, agent, elapsed,
-            len(messages), len(tools or []), len(result.message.get("tool_calls") or []),
-            ", ".join(f"{key}={value}" for key, value in usage.items()) or "not reported",
-        )
-        return result.message
+        except TimeoutError:
+            error = LLMError("The model request timed out.", code="call_timeout")
+            raise error from None
+        except Exception as exc:
+            error = LLMError(f"The model adapter failed ({type(exc).__name__}).", code="gateway_protocol")
+            raise error from None
+        finally:
+            end = monotonic()
+            self.llm_seconds += end - start
+            for key, value in usage.items():
+                self.token_usage[key] = self.token_usage.get(key, 0) + value
+            status = "succeeded" if error is None else "timeout" if error.code in TIMEOUT_CODES else "failed"
+            event = {
+                "type": "llm.finished", "span_id": self.new_span("llm"), "parent_span_id": span,
+                "agent_id": agent, "phase": phase, "status": status, "elapsed_ms": round((end - start) * 1000),
+                "input_summary": {
+                    **before, "call": call, "operation": operation, "timeout_ms": round(timeout * 1000),
+                    "offered_tools": len(tools or []),
+                    "remaining_source_calls": remaining_calls if phase == "investigation" else None,
+                    **{f"remaining_{key.replace(' ', '_')}": value for key, value in (counts or {}).items()},
+                },
+                "output_summary": {
+                    **self.budget.timing(phase, end), "tool_calls": tool_calls, "usage": usage or None,
+                    "remaining_source_calls": MAX_RUN_TOOLS - self.tool_count if phase == "investigation" else None,
+                },
+            }
+            if task_id := self._span_tasks.get(span):
+                event["task_id"] = task_id
+            if error:
+                event.update(error_code=error.code, error_summary=self.safe_text(" ".join(str(error).split()), 240))
+            self.emit(event)
+            log.info("LLM round-trip %d (%s/%s) %.2f s · %s · tokens %s", call, agent, phase,
+                     end - start, error.code if error else status, usage or "not reported")
 
     def tool_message(
         self, call: dict, invoke: Callable[[str, dict], dict] | None = None, *, note_invalid: bool = True,
@@ -473,18 +683,21 @@ class AgentRuntime:
             return self.call_tool(agent, span, tools, name, arguments)
 
         for _ in range(MAX_INVESTIGATOR_TOOLS + 1):
-            active_tools = tool_schema if count < MAX_INVESTIGATOR_TOOLS and self.has_tool_budget() else None
-            message = self.chat(messages, active_tools, agent=agent)
+            active_tools = tool_schema if count < MAX_INVESTIGATOR_TOOLS and self.has_tool_budget() and self.can_investigate() else None
+            message = self.chat(messages, active_tools, agent=agent, span=span,
+                                counts={"investigator source tool calls": MAX_INVESTIGATOR_TOOLS - count})
             calls = message.get("tool_calls", [])
             if not calls:
                 return message.get("content")
+            if not active_tools:
+                raise LLMError("The investigator returned tool calls during its findings turn.", code="illegal_tool_calls")
             messages.append(message)
             for call in calls:
-                if count < MAX_INVESTIGATOR_TOOLS and self.has_tool_budget():
+                if count < MAX_INVESTIGATOR_TOOLS and self.has_tool_budget() and self.can_investigate():
                     count += 1
                     messages.append(self.tool_message(call, invoke))
                 else:
-                    self.note("The investigator reached its tool call limit.")
+                    self.note(INVESTIGATION_CUTOFF if not self.can_investigate() else "The investigator reached its tool call limit.")
                     messages.append(self.tool_message(call))
         raise LLMError("The investigator reached its model turn limit.")
 
@@ -514,12 +727,15 @@ class AgentRuntime:
                         "Return the same findings as one JSON object in English. "
                         "Keep exact identifiers, quotations, facts, and evidence IDs."
                     )},
-                ], agent=agent)
+                ], agent=agent, span=span, operation="findings language repair")
+                if repaired.get("tool_calls"):
+                    raise LLMError("Findings repair cannot use tools.", code="illegal_tool_calls")
                 findings = json_object(repaired.get("content"))
                 if has_non_english_prose(findings, verbatim_fields=VERBATIM_FINDING_FIELDS):
-                    raise LLMError("The investigator did not return findings in English.")
+                    raise LLMError("The investigator did not return findings in English.", code="findings_language")
         except LLMError as exc:
-            self.note(f"{stage} · {exc}")
+            issue = self.issue("investigation", span, exc, agent=agent, operation="investigator findings")
+            self.note(f"{stage} · {issue['error_summary']}")
             findings = {"open_questions": [f"Investigation incomplete. See the trace for {stage.lower()}."]}
         findings.pop("retrieval_coverage", None)
         findings.pop("tool_errors", None)

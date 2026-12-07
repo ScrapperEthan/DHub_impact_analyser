@@ -73,7 +73,8 @@ def _execute_run(settings: Settings, store: RunStore, run_id: str, requirement: 
     if not store.start_run(run_id):
         return
     try:
-        from .analyzer import TIME_LIMIT, analyze
+        from .agents.runtime import TIME_LIMIT
+        from .analyzer import analyze
 
         status, report, detail = analyze(
             settings,
@@ -85,7 +86,7 @@ def _execute_run(settings: Settings, store: RunStore, run_id: str, requirement: 
         if status not in TERMINAL_STATUSES or (status != "failed" and not isinstance(report, dict)):
             raise ValueError("Invalid analyzer result")
         if status == "failed" and detail == TIME_LIMIT:
-            store.finish_run(run_id, status, None, TIME_LIMIT, "ANALYSIS_TIMEOUT")
+            store.finish_run(run_id, status, report, TIME_LIMIT, "ANALYSIS_TIMEOUT")
         elif status == "failed":
             # A failed run keeps the evidence gathered before the failure, when there is any.
             store.finish_run(
@@ -104,11 +105,9 @@ def _event_line(event: dict) -> str:
 
 
 def _chat_failure(exc: Exception) -> tuple[int, str]:
-    from .analyzer import TIME_LIMIT
-
     if isinstance(exc, LLMError):
-        if str(exc) == TIME_LIMIT:
-            return 504, TIME_LIMIT
+        if exc.code == "global_timeout":
+            return 504, str(exc)
         LOGGER.warning("Chat failed: %s", exc)
         return 502, f"The agent could not reply. {exc}"
     LOGGER.exception("Chat failed (%s)", type(exc).__name__)
@@ -224,6 +223,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @application.post("/api/runs", status_code=202)
     def create_run(payload: RunRequest, request: Request) -> dict:
         state = request.app.state
+        try:
+            state.config.report_reserves(payload.locale)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
         run_id = state.store.create_run(payload.requirement, state.config.data_mode, payload.locale)
         try:
             state.executor.submit(_execute_run, state.config, state.store, run_id, payload.requirement, payload.locale)

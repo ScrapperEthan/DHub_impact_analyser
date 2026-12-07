@@ -12,7 +12,10 @@ from .model import LLMConfig
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG = Path(__file__).with_name("settings.yaml")
-MAX_RUN_TIMEOUT = 300
+MAX_RUN_TIMEOUT = 3600
+DEFAULT_RUN_TIMEOUT = 600
+DEFAULT_REPORT_RESERVE = 60
+DEFAULT_LOCALIZATION_RESERVE = 40
 DEFAULT_CODE_READ_MAX_CHARS = 10_000
 
 
@@ -49,13 +52,31 @@ class Settings:
     manifest_path: Path | None = None
     repositories: list[dict] = field(default_factory=list)
     codegraph_adapter: str = ""
-    run_timeout: float = MAX_RUN_TIMEOUT
+    run_timeout: float = DEFAULT_RUN_TIMEOUT
     llm: LLMConfig = field(default_factory=LLMConfig)
     code_read_max_chars: int = DEFAULT_CODE_READ_MAX_CHARS
+    report_reserved_seconds: float = DEFAULT_REPORT_RESERVE
+    localization_reserved_seconds: float = DEFAULT_LOCALIZATION_RESERVE
 
     def __post_init__(self) -> None:
         if type(self.code_read_max_chars) is not int or self.code_read_max_chars < 1:
             raise ValueError("DHUB_CODE_READ_MAX_CHARS must be a positive integer")
+        if not 0 < self.run_timeout <= MAX_RUN_TIMEOUT:
+            raise ValueError(f"DHUB_RUN_TIMEOUT must be greater than 0 and at most {MAX_RUN_TIMEOUT} seconds")
+        for name, value in (
+            ("DHUB_REPORT_RESERVED_SECONDS", self.report_reserved_seconds),
+            ("DHUB_LOCALIZATION_RESERVED_SECONDS", self.localization_reserved_seconds),
+        ):
+            if not 0 < value < float("inf"):
+                raise ValueError(f"{name} must be a finite positive number of seconds")
+
+    def report_reserves(self, locale: str | None) -> tuple[float, float]:
+        if locale is None or self.llm.provider == "offline":
+            return 0.0, 0.0
+        localization = self.localization_reserved_seconds if locale == "zh-CN" else 0.0
+        if self.report_reserved_seconds + localization >= self.run_timeout:
+            raise ValueError(f"The report reserves for {locale} must total less than DHUB_RUN_TIMEOUT")
+        return self.report_reserved_seconds, localization
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -100,29 +121,38 @@ class Settings:
                     raise ValueError("Use unique repo_id values and string refs")
                 ids.add(entry["repo_id"])
                 entry["path"] = str((config_path.parent / entry["path"]).resolve())
-        run_timeout = float(setting("DHUB_RUN_TIMEOUT", "run_timeout", str(MAX_RUN_TIMEOUT)))
         try:
             code_read_max_chars = int(setting(
                 "DHUB_CODE_READ_MAX_CHARS", "code_read_max_chars", str(DEFAULT_CODE_READ_MAX_CHARS),
             ))
         except ValueError:
             raise ValueError("DHUB_CODE_READ_MAX_CHARS must be a positive integer") from None
-        timeout = float(llm_value("TIMEOUT", "40"))
         token_limit = llm_value("MAX_TOKENS")
         max_tokens = int(token_limit) if token_limit else None
-        if not (1 <= run_timeout <= 3600 and 1 <= timeout <= 600) or (max_tokens is not None and max_tokens < 1):
-            raise ValueError("Check DHUB_RUN_TIMEOUT, LLM_TIMEOUT and LLM_MAX_TOKENS")
+        def seconds(name: str, value: str) -> float:
+            try:
+                return float(value)
+            except ValueError:
+                raise ValueError(f"{name} must be a number of seconds") from None
+
         return cls(
             data_mode=mode,
             db_path=ROOT / str(env.get("DHUB_DB_PATH", config.get("db_path") or ".local/runs.sqlite3")),
             manifest_path=ROOT / manifest if manifest else None,
             repositories=repositories,
             codegraph_adapter=setting("DHUB_CODEGRAPH_ADAPTER", "codegraph_adapter"),
-            run_timeout=min(run_timeout, MAX_RUN_TIMEOUT),
+            run_timeout=seconds("DHUB_RUN_TIMEOUT", setting("DHUB_RUN_TIMEOUT", "run_timeout", str(DEFAULT_RUN_TIMEOUT))),
+            report_reserved_seconds=seconds("DHUB_REPORT_RESERVED_SECONDS", setting(
+                "DHUB_REPORT_RESERVED_SECONDS", "report_reserved_seconds", str(DEFAULT_REPORT_RESERVE),
+            )),
+            localization_reserved_seconds=seconds("DHUB_LOCALIZATION_RESERVED_SECONDS", setting(
+                "DHUB_LOCALIZATION_RESERVED_SECONDS", "localization_reserved_seconds", str(DEFAULT_LOCALIZATION_RESERVE),
+            )),
             code_read_max_chars=code_read_max_chars,
             llm=LLMConfig(
                 provider=provider, base_url=base_url, api_key=llm_value("API_KEY"), model=model,
-                max_tokens=max_tokens, timeout=timeout, reasoning_effort=llm_value("REASONING_EFFORT"),
+                max_tokens=max_tokens, timeout=seconds("LLM_TIMEOUT", llm_value("TIMEOUT", "60")),
+                reasoning_effort=llm_value("REASONING_EFFORT"),
                 allow_nonloopback=llm_value("ALLOW_NONLOOPBACK").lower() in {"1", "true", "yes", "on"},
             ),
         )

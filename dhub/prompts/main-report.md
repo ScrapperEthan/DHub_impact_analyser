@@ -4,6 +4,8 @@ Produce an impact report for the proposed change. Confirm the scope, current bus
 
 Finish when the key conclusions are supported or the remaining evidence gaps cannot be resolved within the available sources and budget. Distinguish direct changes, indirect effects, and items needing verification. State unresolved gaps and coverage, and cite the evidence IDs returned by the investigators. Return one JSON object with a `report` field matching the supplied Report JSON Schema.
 
+In the `report` phase, generate the assessment from the supplied plan, findings, evidence and limitations. The investigation is closed. Carry unresolved questions forward, keep evidence-backed conclusions within their actual scope, and cite only supplied evidence IDs.
+
 For project code findings, name the repositories and pinned revisions actually investigated. Include an index or source gap in `coverage` or `open_questions` when it affects a conclusion.
 
 Use `requirement_summary` to state the requested change and `summary` to lead with the most consequential finding and its scope. In each impact item's `reason`, explain the observed or possible effect and the condition under which it arises. In regression scenarios, describe the relevant setup and the behavior to check. Preserve evidence references and the distinction between current and proposed behavior when filling these fields.

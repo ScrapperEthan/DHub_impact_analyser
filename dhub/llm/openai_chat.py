@@ -32,8 +32,13 @@ class OpenAIChat:
             payload.update(tools=tools, tool_choice="auto")
         with httpx.Client(transport=self.transport, timeout=min(self.config.timeout, timeout)) as client:
             data = post_json(client, self.endpoint, self.config.api_key, payload)
+        usage = data.get("usage")
+        usage = usage if isinstance(usage, dict) else {}
         try:
-            raw = data["choices"][0]["message"]
+            choice = data["choices"][0]
+            if choice.get("finish_reason") == "length":
+                return ChatResult({"role": "assistant", "content": None}, usage, truncated=True)
+            raw = choice["message"]
             content = raw.get("content")
             calls = raw.get("tool_calls") or []
             if (content is not None and not isinstance(content, str)) or not isinstance(calls, list):
@@ -56,7 +61,6 @@ class OpenAIChat:
                         "function": {"name": name, "arguments": arguments},
                     })
                 message["tool_calls"] = normalized
-            usage = data.get("usage") or {}
-            return ChatResult(message, usage if isinstance(usage, dict) else {})
+            return ChatResult(message, usage)
         except (AttributeError, IndexError, KeyError, TypeError, ValueError):
-            raise LLMError("The model gateway returned an invalid Chat Completions response.") from None
+            raise LLMError("The model gateway returned an invalid Chat Completions response.", code="gateway_protocol") from None

@@ -91,7 +91,9 @@ class RunStore:
             )
 
     def append_trace(self, run_id: str, event: dict) -> None:
-        if event.get("type") not in ("agent.started", "agent.finished", "tool.started", "tool.finished", "plan.updated"):
+        if event.get("type") not in (
+            "agent.started", "agent.finished", "tool.started", "tool.finished", "plan.updated", "llm.finished", "phase.issue",
+        ):
             raise ValueError("Invalid analysis event type")
         if not isinstance(event.get("span_id"), str) or not event["span_id"] or event["span_id"] == "run":
             raise ValueError("Invalid analysis span id")
@@ -132,6 +134,10 @@ class RunStore:
             (status, at, encode_json(report) if report is not None else None, error, run_id),
         )
         event = {**RUN_SPAN, "type": "run.finished", "status": status, "elapsed_ms": elapsed_ms(row["started_at"], at)}
+        if report is not None and "report_status" in report:
+            event["output_summary"] = {key: report[key] for key in (
+                "investigation_status", "report_status", "localization_status",
+            )}
         if error is not None:
             event.update(error_code=error_code, error_summary=error)
         write_event(db, run_id, event, at)

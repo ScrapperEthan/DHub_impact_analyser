@@ -4,6 +4,7 @@ from .utils.paging import bounded_size
 
 
 TRACE_FIELDS = ("page_id", "version", "section", "section_id", "offset", "limit")
+MAX_DOCUMENT_READ_CHARS = 12_000
 
 
 def read_document(
@@ -20,7 +21,7 @@ def read_document(
     scope_end = doc.line_offsets[selection.read_end] if selection else len(doc.content)
     offset = max(0, offset)
     start = min(scope_start + offset, scope_end)
-    end = min(start + bounded_size(limit, 12_000), scope_end)
+    end = min(start + bounded_size(limit, MAX_DOCUMENT_READ_CHARS), scope_end)
     start_line, end_line = doc.lines_for_window(start, end)
     return {
         "metadata": doc.metadata.copy(), "section": selection.path if selection else "Document",

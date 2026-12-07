@@ -1,6 +1,6 @@
 # English report style
 
-Use clear professional technical English for reader-facing prose. Prefer direct statements with concrete conditions and consequences. Avoid corporate filler, inflated claims, vague recommendations, repetitive boilerplate and unnecessarily long sentences. Use established DHub terms from the glossary and sources. Do not expand unverified acronyms or replace exact identifiers. The canonical assessment and any English presentation use this style; preserve the frozen assessment when presenting it.
+Use clear professional technical English for reader-facing prose. Prefer direct statements with concrete conditions and consequences. Avoid corporate filler, inflated claims, vague recommendations, repetitive boilerplate and unnecessarily long sentences. Use established DHub terms from the glossary and sources. Do not expand unverified acronyms or replace exact identifiers. The canonical assessment and any English presentation use this style; preserve the frozen assessment when presenting it. Keep essential intermediate causal steps, and distinguish a verified dependency from its conditional consequence. Prefer explicit subjects and active verbs when the actor is known; do not invent an actor or use certainty beyond the evidence.
 
 ## Few-shot examples
 
@@ -54,3 +54,17 @@ Premise: One online path is confirmed affected; batch behaviour is unresolved.
 Before: The analysis comprehensively assessed the impact across the system. The online path is impacted. There may also be batch implications requiring further comprehensive assessment.
 
 After: The change affects the verified online path. Batch impact remains unresolved because its implementation was not available for review.
+
+### 8. Potential impact — cross-component causal path
+Premise: The proposal removes an Outbound exemption; whether Inbound shares the affected logic is not established.
+
+Before: Inbound may have potential impacts due to shared decisioning dependencies. Further assessment is required.
+
+After: If Inbound and Outbound share the exemption logic, removing the Outbound exemption could also change Inbound eligibility unless the rule is scoped by channel. Check the Inbound call path and channel-specific conditions. Whether Inbound shares this logic remains unverified.
+
+### 9. Checklist — a concrete review question
+Premise: A new mandatory configuration attribute is proposed; compatibility with existing configurations has not been established.
+
+Before: Review configuration compatibility.
+
+After: Can existing configurations without the proposed mandatory attribute still be edited and submitted for approval? Check whether validation requires the new attribute for existing records, and whether a default or migration is needed. The compatibility outcome is not yet established.

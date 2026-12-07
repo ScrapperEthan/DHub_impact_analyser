@@ -6,10 +6,11 @@ from time import monotonic
 from langsmith import tracing_context
 
 from .agents.main import DEMO_REQUIREMENT as DEMO_REQUIREMENT, MainProcessImpactAnalyser
-from .agents.runtime import TIME_LIMIT, AgentRuntime, RunDeadlineExceeded, run_before_deadline, run_deadline
+from .agents.runtime import AgentRuntime, RunBudget, RunDeadlineExceeded, phase_issue, run_before_deadline
 from .config import Settings
 from .llm import LLMError
 from .reports.locale import ReportLocale
+from .reports.localization import render_unassessed
 from .sources.codegraph import UnavailableCodeGraphAdapter, load_codegraph
 from .sources.manager import Sources
 from .sources.utils import SourceError
@@ -30,6 +31,8 @@ def _prepare_sources(settings: Settings, deadline: float) -> tuple[Sources, dict
         else:
             if codegraph is not None:
                 log.info("CodeGraph adapter %s loaded in %.2f s", settings.codegraph_adapter, monotonic() - start)
+    if monotonic() >= deadline:
+        raise RunDeadlineExceeded
     sources = Sources(
         data_mode=settings.data_mode,
         manifest_path=settings.manifest_path,
@@ -41,17 +44,21 @@ def _prepare_sources(settings: Settings, deadline: float) -> tuple[Sources, dict
     return sources, sources.snapshot()
 
 
-def _start_runtime(settings: Settings, emit, set_snapshot) -> AgentRuntime:
-    deadline = run_deadline(settings)
-    start = monotonic()
+def _start_runtime(settings: Settings, budget: RunBudget, emit, set_snapshot) -> AgentRuntime:
+    deadline = budget.phase_deadline("preparation")
     try:
         sources, snapshot = run_before_deadline(deadline, _prepare_sources, settings, deadline)
     except RunDeadlineExceeded:
-        log.warning("Source preparation reached the run time limit after %.2f s", monotonic() - start)
-        raise LLMError(TIME_LIMIT) from None
-    log.info("Sources prepared in %.2f s", monotonic() - start)
+        error = budget.timeout("preparation")
+        phase_issue(emit, budget, "preparation", "sources", error, parent="run", reason=str(error))
+        raise error from None
+    log.info("Sources prepared in %.2f s", monotonic() - budget.started_at)
     set_snapshot(snapshot)
-    return AgentRuntime(settings, sources, snapshot, emit, deadline=deadline)
+    try:
+        return AgentRuntime(settings, sources, snapshot, emit, budget=budget)
+    except LLMError as error:
+        phase_issue(emit, budget, "preparation", "model-setup", error, parent="run", reason=str(error))
+        raise
 
 
 def _chat_evidence(evidence: dict[str, dict]) -> list[dict]:
@@ -70,7 +77,7 @@ def answer_chat(settings: Settings, messages: list[dict], emit=None) -> str:
     emit = emit or (lambda event: None)
     try:
         with tracing_context(enabled=False):
-            runtime = _start_runtime(settings, emit, lambda snapshot: None)
+            runtime = _start_runtime(settings, RunBudget.start(settings), emit, lambda snapshot: None)
             reply = MainProcessImpactAnalyser(runtime).reply(messages)
         if runtime.evidence:
             emit({"type": "chat.evidence", "evidence": _chat_evidence(runtime.evidence)})
@@ -89,7 +96,7 @@ def analyze(
     try:
         # The app stores its own trace. Keep inherited LangSmith settings out of the run.
         with tracing_context(enabled=False):
-            runtime = _start_runtime(settings, emit, set_snapshot)
+            runtime = _start_runtime(settings, RunBudget.start(settings, locale), emit, set_snapshot)
             snapshot = runtime.snapshot
             if snapshot["knowledge"].get("status") == "unavailable":
                 runtime.note("The Confluence snapshot is unavailable. " + snapshot["knowledge"].get("error", ""))
@@ -110,15 +117,21 @@ def analyze(
                     + ". Call relationships are based on available source code."
                 )
             report = MainProcessImpactAnalyser(runtime).analyze(requirement, locale=locale)
-        if runtime.failure:
-            # The model could not deliver a report. Keep the evidence and give the cause.
+        if report["report_status"] == "failed" and (not runtime.offline or runtime.failure):
             status, detail = "failed", runtime.failure
+        elif (report["investigation_status"] != "complete" or report["report_status"] != "completed"
+              or report["localization_status"] == "failed"):
+            status = "partial"
         else:
-            status = "partial" if runtime.limits else "succeeded"
+            status = "succeeded"
         return status, report, detail
     except LLMError as exc:
         detail = str(exc)
-        return "failed", None, detail
+        report = render_unassessed(
+            requirement, None, locale, {}, [detail], investigation_status="not_started",
+            issue={"phase": "preparation", "error_code": exc.code, "error_summary": detail},
+        )
+        return "failed", report, detail
     finally:
         log.info(
             "Analysis %s in %.2f s%s · %s", status, monotonic() - start, f" ({detail})" if detail else "",

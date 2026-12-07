@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 
 from pydantic import ValidationError
 
-from dhub.agents.runtime import AgentRuntime, run_deadline
+from dhub.agents.runtime import AgentRuntime, RunBudget
 from dhub.config import Settings
 from dhub.sources import Sources
 from dhub.sources.codegraph import CodeGraphIndex, CodeGraphResult, UnavailableCodeGraphAdapter, load_codegraph
@@ -138,7 +138,7 @@ class GraphContractTest(unittest.TestCase):
         sources = Sources()
         settings = Settings()
         events = []
-        runtime = AgentRuntime(settings, sources, sources.snapshot(), events.append, deadline=run_deadline(settings))
+        runtime = AgentRuntime(settings, sources, sources.snapshot(), events.append, budget=RunBudget.start(settings))
         result_id = []
 
         def investigate(agent, span, messages, tools):
@@ -191,7 +191,7 @@ class AdapterFailureTest(unittest.TestCase):
         sources = Sources()
         settings = Settings()
         events = []
-        runtime = AgentRuntime(settings, sources, sources.snapshot(), events.append, deadline=run_deadline(settings))
+        runtime = AgentRuntime(settings, sources, sources.snapshot(), events.append, budget=RunBudget.start(settings))
         returned = []
 
         def investigate(agent, span, messages, tools):
@@ -218,7 +218,7 @@ class EvidenceWindowTest(unittest.TestCase):
         code = graph_tools(None, {"script.py": f"{line}\r\ncontinue_here()"})
         sources = Sources()
         settings = Settings()
-        runtime = AgentRuntime(settings, sources, sources.snapshot(), lambda _: None, deadline=run_deadline(settings))
+        runtime = AgentRuntime(settings, sources, sources.snapshot(), lambda _: None, budget=RunBudget.start(settings))
         args = {"repo_id": "project", "path": "script.py", "start_line": 1, "end_line": 1}
         first = runtime.call_tool("code", "span", code.toolset(), "read_file", args)
         self.assertTrue(first["redacted"])

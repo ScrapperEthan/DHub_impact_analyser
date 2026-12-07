@@ -20,6 +20,9 @@ _FIXED_EXPLANATIONS = {
 
 _LIMITATION_PREFIXES = (
     ("The run reached its time limit", "本次运行已达到时限。"),
+    ("Source preparation reached its time limit", "资料准备已达到时限，调查未开始。"),
+    ("The investigation reached its time limit", "调查已达到时限。"),
+    ("The investigation stopped near its time limit", "调查已接近时限，保留当前证据与缺口。"),
     ("The run reached the limit of 50 source tool calls", "本次运行已达到 50 次资料工具调用上限。"),
     ("The run reached the limit of 50 investigator assignments", "本次运行已达到 50 次调查派单上限。"),
     ("The Confluence snapshot is unavailable", "Confluence 文档快照不可用。"),

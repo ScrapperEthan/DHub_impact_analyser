@@ -22,7 +22,11 @@ const taskStatuses = {
   blocked: "Blocked",
   skipped: "Skipped",
 };
-const traceTypes = new Set(["agent.started", "agent.finished", "tool.started", "tool.finished"]);
+const traceTypes = new Set(["agent.started", "agent.finished", "tool.started", "tool.finished", "phase.issue"]);
+const tracePhases = {
+  preparation: "Prepare sources", normalization: "Normalize requirement", investigation: "Investigation",
+  report: "Finalize English report", localization: "Write Chinese report",
+};
 
 function element(tag, className = "", text = "") {
   const item = document.createElement(tag);
@@ -239,9 +243,11 @@ function createTraceView(list, count, placeholder) {
       spans.set(event.span_id, span);
     }
     if (event.type.endsWith(".started")) span.started = event;
-    if (event.type.endsWith(".finished")) {
+    if (event.type.endsWith(".finished") || event.type === "phase.issue") {
       span.finished = event;
-      for (const id of event.output_summary?.evidence_ids ?? []) evidenceSpans.set(id, event.span_id);
+      for (const id of event.output_summary?.evidence_ids ?? []) {
+        if (!evidenceSpans.has(id)) evidenceSpans.set(id, event.span_id);
+      }
     }
     const current = span.finished || span.started;
     const agentId = current.agent_id || span.started?.agent_id;
@@ -249,11 +255,12 @@ function createTraceView(list, count, placeholder) {
     if (Object.hasOwn(roles, agentId)) span.row.classList.add("role-" + agentId);
     const name = span.tool
       ? current.tool_name || span.started?.tool_name || tr("Tool call")
-      : tr(current.stage || span.started?.stage || label(roles, agentId) || "Agent task");
+      : tr(current.stage || span.started?.stage || tracePhases[current.phase] || label(roles, agentId) || "Agent task");
     const status = current.status || "running";
     const detail = element("span", "trace-line");
     if (agentName) detail.append(element("span", "trace-role", agentName));
     detail.append(element("span", "trace-name", name), tag(status));
+    if (current.output_summary?.cache_hit) detail.append(element("span", "muted", tr("Reused read")));
     if (current.error_code) detail.append(element("span", "trace-error", current.error_code));
     const timing = [
       formatTime(span.started?.at || current.at),

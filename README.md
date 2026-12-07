@@ -39,6 +39,8 @@ python -m pip download --only-binary=:all: -r requirements.txt -d wheelhouse
 
 `openai_chat` 用于 Chat Completions，`local_responses` 用于 Responses。保留内网已有可用的地址、模型和凭证注入方式。模型需支持原生工具调用。连接限制、超时、推理参数和错误诊断见 [模型适配器](dhub/llm/README.md)。
 
+默认从资料准备起计时 600 秒。在线分析为英文评估预留 60 秒，中文报告另预留 40 秒。阶段提前完成即继续，调查到期仍可用已有证据生成评估。 [预算配置](dhub/config/README.md)
+
 ### 导入 Confluence
 
 有现成导出时，将 `DHUB_CONFLUENCE_MANIFEST` 指向清单。清单用页 ID、版本和 Markdown 文件关联原文，通过目录、FD 和章节信息定位规则。需要重新导出时，可以调用内网 provider。

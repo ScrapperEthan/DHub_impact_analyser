@@ -121,7 +121,7 @@ Main 应区分：
 - 补查任务携带明确问题、之前的发现及相关证据。调查员也能看到本次运行最近 8 次自己的搜索及其状态，据此选择补查范围。
 - 调查结果追加到现有发现，再由 Main 综合。预算耗尽或资料不可访问时，保留有证据的结论并说明限制。
 
-每次 Investigator 受派最多执行 8 次资料工具调用，单次运行合计最多 50 次。主 Agent 派单独立计数，最多 50 次。从准备快照起计算的运行时限最高 300 秒。
+每次 Investigator 受派最多尝试 8 次资料工具调用，单次运行合计最多执行 50 次。Main 派单独立计数，最多 50 次。在线分析从快照准备起计时，调查截止后进入预留的英文报告与适用的中文本地化阶段。 [运行状态和预算](agent-spec.md#运行状态和预算)
 
 ### Step 7 — Generate Impact Report（Main）
 
@@ -227,4 +227,4 @@ FastAPI 用同一个工作线程处理分析和聊天。分析事件写入 SQLit
 - **Report** 由 Pydantic 校验。现有支持状态为 `supported`、`partially_supported`、`change_required` 或 `unknown`。影响项的 `kind` 对应流程、规则、代码、配置、测试、下游或冲突，`effect` 表示直接变更、间接影响或需核实，`status` 表示已确认、潜在或未知。`related_item_ids` 记录本次报告内的关联，回归场景保留 `given`、`before`、`proposed` 和证据引用。
 - **ground_report** 去掉未知证据 ID 和无效关联。没有有效引用的现有支持或确认项降为 `unknown`，无证据的场景清空 `before`。当前校验的范围是引用能否定位，引用是否支持具体结论仍需核对原文。超时、缺资料等限制随报告返回。
 
-英文评估保存在 `report.canonical_assessment`，外层字段用于呈现。中文生成只接收允许翻译的解释字段，证据和核查结果来自同一份评估。中文终稿失败时保留可用的英文报告。 [报告模块](../../dhub/reports/README.md) · [角色实现](../../dhub/agents/README.md)
+Main 已返回的有效评估可直接校验证据。调查到期时闭合仍开放的计划任务，再从已有 findings、证据和缺口无工具生成英文评估。英文评估保存在 `report.canonical_assessment`，外层字段用于呈现。中文生成只接收允许翻译的解释字段，失败时保留正式英文报告。英文评估未完成时保存可用证据及阶段原因。 [报告模块](../../dhub/reports/README.md) · [角色实现](../../dhub/agents/README.md)
