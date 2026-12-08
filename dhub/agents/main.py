@@ -7,6 +7,7 @@ from langchain_core.utils.function_calling import convert_to_openai_tool
 from langgraph.graph import END, START, StateGraph
 from pydantic import ValidationError
 
+from ..config.chat import CHAT_LIMITS
 from ..llm import LLMError
 from ..reports.checklist import INVESTIGATION_GUIDELINES
 from ..reports.demo import DEMO_REQUIREMENT as DEMO_REQUIREMENT, DEMO_REQUIREMENT_ZH, demo_report
@@ -29,7 +30,7 @@ from .runtime import (
 
 MAIN_PROMPTS = ("boe-prod-context.md", "main-plan.md")
 REPORT_SCHEMA = as_json(Report.model_json_schema())
-MAX_REPLY_CHARS = 12_000
+MAX_REPLY_CHARS = CHAT_LIMITS["assistant_chars"]
 MAX_PLAN_UPDATES = 50
 DELEGATION_LIMIT = f"The run reached the limit of {MAX_DELEGATIONS} investigator assignments."
 REPAIRABLE_REPORT_ERRORS = {"invalid_json", "invalid_schema", "report_language", "illegal_tool_calls", "token_limit"}
@@ -57,10 +58,15 @@ class MainProcessImpactAnalyser:
         with self.runtime.agent_span(self.agent_id, "Chat", "chat") as span:
             if self.runtime.offline:
                 return self._offline_reply(messages, span)
-            return self._run_online(
-                messages[-1]["content"], messages, span,
-                load_system_prompt(*MAIN_PROMPTS, "main-writing-common.md", "main-writing-chat.md", "main-chat.md"), self._parse_reply,
-            )
+            try:
+                return self._run_online(
+                    messages[-1]["content"], messages, span,
+                    load_system_prompt(*MAIN_PROMPTS, "main-writing-common.md", "main-writing-chat.md", "main-chat.md"), self._parse_reply,
+                )
+            except LLMError as exc:
+                error = LLMError("The agent could not complete the chat reply.", code=exc.code)
+                self.runtime.issue("investigation", span, error, operation="finish chat reply")
+                raise
 
     def analyze(self, requirement: str, *, locale: ReportLocale = "en") -> dict:
         with self.runtime.agent_span(self.agent_id, "Analyze change request", "run") as span:
@@ -77,6 +83,7 @@ class MainProcessImpactAnalyser:
                 investigation_status = "partial" if self.runtime.limits else "complete"
 
             if draft is not None:
+                self.runtime.begin_report_finalization()
                 checklist = draft.checklist_assessment
                 if not self.runtime.offline and (draft.open_questions or (checklist and any(
                     module.coverage and module.coverage.gaps for module in checklist.modules
@@ -190,6 +197,7 @@ class MainProcessImpactAnalyser:
         return self._write_report(report_data, span, prompt, repair)
 
     def _write_report(self, data: dict, span: str, prompt: str, repair: str | None) -> Report:
+        self.runtime.begin_report_finalization()
         with self.runtime.agent_span(self.agent_id, "Finalize English report", span) as report_span:
             try:
                 return self._request_report(data, report_span, prompt, repair)

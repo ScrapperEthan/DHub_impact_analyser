@@ -5,6 +5,9 @@ db_path: .local/runs.sqlite3
 run_timeout: 600
 report_reserved_seconds: 60
 localization_reserved_seconds: 40
+queue_max_pending: 8
+queue_wait_seconds: 120
+stream_heartbeat_seconds: 12
 code_read_max_chars: 10000   # Default and maximum characters per read_file window
 confluence_manifest: null   # Project example: data/confluence/manifest.json
 repositories_file: null     # Project example: data/repositories.json

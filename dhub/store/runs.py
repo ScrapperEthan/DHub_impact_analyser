@@ -59,8 +59,10 @@ class RunStore:
             db.execute("BEGIN IMMEDIATE")
             yield db
 
-    def create_run(self, requirement: str, data_mode: str, locale: ReportLocale = "en") -> str:
-        run_id = uuid4().hex
+    def create_run(
+        self, requirement: str, data_mode: str, locale: ReportLocale = "en", *, run_id: str | None = None,
+    ) -> str:
+        run_id = run_id or uuid4().hex
         with self._transaction() as db:
             db.execute(
                 """
@@ -71,7 +73,7 @@ class RunStore:
             )
         return run_id
 
-    def start_run(self, run_id: str) -> bool:
+    def start_run(self, run_id: str, queue_wait_ms: int | None = None) -> bool:
         at = utc_now()
         with self._transaction() as db:
             result = db.execute(
@@ -80,7 +82,10 @@ class RunStore:
             )
             if result.rowcount == 0:
                 return False
-            write_event(db, run_id, {**RUN_SPAN, "type": "run.started", "status": "running"}, at)
+            event = {**RUN_SPAN, "type": "run.started", "status": "running"}
+            if queue_wait_ms is not None:
+                event["queue_wait_ms"] = queue_wait_ms
+            write_event(db, run_id, event, at)
         return True
 
     def set_snapshot(self, run_id: str, snapshot: dict) -> None:
@@ -93,9 +98,11 @@ class RunStore:
     def append_trace(self, run_id: str, event: dict) -> None:
         if event.get("type") not in (
             "agent.started", "agent.finished", "tool.started", "tool.finished", "plan.updated", "llm.finished", "phase.issue",
+            "run.finalizing",
         ):
             raise ValueError("Invalid analysis event type")
-        if not isinstance(event.get("span_id"), str) or not event["span_id"] or event["span_id"] == "run":
+        if (not isinstance(event.get("span_id"), str) or not event["span_id"]
+                or (event["span_id"] == "run") != (event["type"] == "run.finalizing")):
             raise ValueError("Invalid analysis span id")
         with self._transaction() as db:
             row = db.execute("SELECT status FROM runs WHERE run_id = ?", (run_id,)).fetchone()
@@ -113,7 +120,7 @@ class RunStore:
         if status not in TERMINAL_STATUSES:
             raise ValueError("Invalid terminal run status")
         with self._transaction() as db:
-            row = db.execute("SELECT run_id, status, started_at FROM runs WHERE run_id = ?", (run_id,)).fetchone()
+            row = db.execute("SELECT run_id, status, created_at, started_at FROM runs WHERE run_id = ?", (run_id,)).fetchone()
             if row is not None and row["status"] not in TERMINAL_STATUSES:
                 self._finish_run(db, row, status, report, error, error_code)
 
@@ -133,7 +140,8 @@ class RunStore:
             "UPDATE runs SET status = ?, finished_at = ?, report = ?, error = ? WHERE run_id = ?",
             (status, at, encode_json(report) if report is not None else None, error, run_id),
         )
-        event = {**RUN_SPAN, "type": "run.finished", "status": status, "elapsed_ms": elapsed_ms(row["started_at"], at)}
+        event = {**RUN_SPAN, "type": "run.finished", "status": status, "elapsed_ms": elapsed_ms(row["started_at"], at),
+                 "queue_wait_ms": elapsed_ms(row["created_at"], row["started_at"] or at)}
         if report is not None and "report_status" in report:
             event["output_summary"] = {key: report[key] for key in (
                 "investigation_status", "report_status", "localization_status",
@@ -144,7 +152,7 @@ class RunStore:
 
     def recover_unfinished(self) -> None:
         with self._transaction() as db:
-            rows = db.execute("SELECT run_id, status, started_at FROM runs WHERE status IN ('queued', 'running')").fetchall()
+            rows = db.execute("SELECT run_id, status, created_at, started_at FROM runs WHERE status IN ('queued', 'running')").fetchall()
             for row in rows:
                 self._finish_run(db, row, "failed", None, "The analysis service stopped before the run finished.", "RUN_INTERRUPTED")
 
@@ -159,6 +167,9 @@ class RunStore:
         for field in ("source_snapshot", "report"):
             if run[field] is not None:
                 run[field] = json.loads(run[field])
+        queued_until = run["started_at"] or run["finished_at"]
+        run["queue_wait_ms"] = elapsed_ms(run["created_at"], queued_until) if queued_until else None
+        run["execution_ms"] = elapsed_ms(run["started_at"], run["finished_at"]) if run["finished_at"] and run["started_at"] else None
         return run
 
     def list_runs(self, limit: int = 50) -> list[dict]:

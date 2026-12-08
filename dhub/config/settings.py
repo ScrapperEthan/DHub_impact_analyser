@@ -17,6 +17,9 @@ DEFAULT_RUN_TIMEOUT = 600
 DEFAULT_REPORT_RESERVE = 60
 DEFAULT_LOCALIZATION_RESERVE = 40
 DEFAULT_CODE_READ_MAX_CHARS = 10_000
+DEFAULT_QUEUE_MAX_PENDING = 8
+DEFAULT_QUEUE_WAIT_SECONDS = 120
+DEFAULT_STREAM_HEARTBEAT_SECONDS = 12
 
 
 def _read_yaml(path: Path) -> dict:
@@ -57,15 +60,22 @@ class Settings:
     code_read_max_chars: int = DEFAULT_CODE_READ_MAX_CHARS
     report_reserved_seconds: float = DEFAULT_REPORT_RESERVE
     localization_reserved_seconds: float = DEFAULT_LOCALIZATION_RESERVE
+    queue_max_pending: int = DEFAULT_QUEUE_MAX_PENDING
+    queue_wait_seconds: float = DEFAULT_QUEUE_WAIT_SECONDS
+    stream_heartbeat_seconds: float = DEFAULT_STREAM_HEARTBEAT_SECONDS
 
     def __post_init__(self) -> None:
         if type(self.code_read_max_chars) is not int or self.code_read_max_chars < 1:
             raise ValueError("DHUB_CODE_READ_MAX_CHARS must be a positive integer")
         if not 0 < self.run_timeout <= MAX_RUN_TIMEOUT:
             raise ValueError(f"DHUB_RUN_TIMEOUT must be greater than 0 and at most {MAX_RUN_TIMEOUT} seconds")
+        if type(self.queue_max_pending) is not int or self.queue_max_pending < 1:
+            raise ValueError("DHUB_QUEUE_MAX_PENDING must be a positive integer")
         for name, value in (
             ("DHUB_REPORT_RESERVED_SECONDS", self.report_reserved_seconds),
             ("DHUB_LOCALIZATION_RESERVED_SECONDS", self.localization_reserved_seconds),
+            ("DHUB_QUEUE_WAIT_SECONDS", self.queue_wait_seconds),
+            ("DHUB_STREAM_HEARTBEAT_SECONDS", self.stream_heartbeat_seconds),
         ):
             if not 0 < value < float("inf"):
                 raise ValueError(f"{name} must be a finite positive number of seconds")
@@ -75,7 +85,10 @@ class Settings:
             return 0.0, 0.0
         localization = self.localization_reserved_seconds if locale == "zh-CN" else 0.0
         if self.report_reserved_seconds + localization >= self.run_timeout:
-            raise ValueError(f"The report reserves for {locale} must total less than DHUB_RUN_TIMEOUT")
+            raise ValueError(
+                f"The report reserves for {locale} must total less than DHUB_RUN_TIMEOUT "
+                f"({self.report_reserved_seconds + localization:g}s reserved, {self.run_timeout:g}s total)."
+            )
         return self.report_reserved_seconds, localization
 
     @classmethod
@@ -127,6 +140,10 @@ class Settings:
             ))
         except ValueError:
             raise ValueError("DHUB_CODE_READ_MAX_CHARS must be a positive integer") from None
+        try:
+            queue_max_pending = int(setting("DHUB_QUEUE_MAX_PENDING", "queue_max_pending", str(DEFAULT_QUEUE_MAX_PENDING)))
+        except ValueError:
+            raise ValueError("DHUB_QUEUE_MAX_PENDING must be a positive integer") from None
         token_limit = llm_value("MAX_TOKENS")
         max_tokens = int(token_limit) if token_limit else None
         def seconds(name: str, value: str) -> float:
@@ -149,6 +166,13 @@ class Settings:
                 "DHUB_LOCALIZATION_RESERVED_SECONDS", "localization_reserved_seconds", str(DEFAULT_LOCALIZATION_RESERVE),
             )),
             code_read_max_chars=code_read_max_chars,
+            queue_max_pending=queue_max_pending,
+            queue_wait_seconds=seconds("DHUB_QUEUE_WAIT_SECONDS", setting(
+                "DHUB_QUEUE_WAIT_SECONDS", "queue_wait_seconds", str(DEFAULT_QUEUE_WAIT_SECONDS),
+            )),
+            stream_heartbeat_seconds=seconds("DHUB_STREAM_HEARTBEAT_SECONDS", setting(
+                "DHUB_STREAM_HEARTBEAT_SECONDS", "stream_heartbeat_seconds", str(DEFAULT_STREAM_HEARTBEAT_SECONDS),
+            )),
             llm=LLMConfig(
                 provider=provider, base_url=base_url, api_key=llm_value("API_KEY"), model=model,
                 max_tokens=max_tokens, timeout=seconds("LLM_TIMEOUT", llm_value("TIMEOUT", "60")),

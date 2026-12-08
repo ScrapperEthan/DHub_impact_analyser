@@ -4,6 +4,7 @@ const roles = { main: "Main Agent", domain: "Domain Investigator", code: "Code I
 const statuses = {
   queued: "Queued",
   running: "Running",
+  finalizing: "Finalizing",
   succeeded: "Completed",
   partial: "Partial",
   failed: "Failed",
@@ -57,30 +58,6 @@ function tag(value, labels = statuses, locale = uiLocale) {
 function asText(value) {
   if (value === null || value === undefined) return "";
   return typeof value === "object" ? JSON.stringify(value, null, 2) : String(value);
-}
-
-async function readEventStream(response, onEvent) {
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      buffer += decoder.decode(value, { stream: !done });
-      const lines = buffer.split("\n");
-      buffer = lines.pop();
-      for (const line of lines) {
-        if (line.trim() && onEvent(JSON.parse(line)) === false) return;
-      }
-      if (done) {
-        if (buffer.trim()) onEvent(JSON.parse(buffer));
-        return;
-      }
-    }
-  } finally {
-    await reader.cancel().catch(() => {});
-    reader.releaseLock();
-  }
 }
 
 function formatLocator(evidence, locale = uiLocale) {
@@ -185,10 +162,17 @@ function createPlanView(host, openEvidence) {
     update(plan) {
       if (!plan || plan.version <= (versions.at(-1)?.version || 0)) return;
       const following = !versions.length || selected === versions.length - 1;
+      const previousSelection = selected;
       versions.push(plan);
       if (following) selected = versions.length - 1;
-      render();
-      if (!panel.parentElement) host.append(panel);
+      try {
+        render();
+        if (!panel.parentElement) host.append(panel);
+      } catch (error) {
+        versions.pop();
+        selected = previousSelection;
+        throw error;
+      }
     },
   };
 }
@@ -226,22 +210,13 @@ function createTraceView(list, count, placeholder) {
     const parent = spans.get(event.parent_span_id);
     const depth = parent ? parent.depth + 1 : 0;
     row.style.setProperty("--depth", String(depth));
-    if (placeholder) placeholder.hidden = true;
-    list.append(row);
-    if (tool) {
-      toolCount += 1;
-      count.textContent = countText(toolCount, "{count} tool call", "{count} tool calls");
-    }
     return { row, summary, body, depth, tool };
   }
 
   function render(event) {
     if (!traceTypes.has(event.type) || !event.span_id) return;
-    let span = spans.get(event.span_id);
-    if (!span) {
-      span = createRow(event);
-      spans.set(event.span_id, span);
-    }
+    const isNew = !spans.has(event.span_id);
+    const span = isNew ? createRow(event) : spans.get(event.span_id);
     if (event.type.endsWith(".started")) span.started = event;
     if (event.type.endsWith(".finished") || event.type === "phase.issue") {
       span.finished = event;
@@ -276,6 +251,15 @@ function createTraceView(list, count, placeholder) {
     if (error) span.body.append(element("p", "error-text text-block", error));
     if (!span.body.childElementCount) {
       span.body.append(element("p", "muted", tr(span.tool && status === "running" ? "Waiting for the tool result." : "No details available.")));
+    }
+    if (isNew) {
+      list.append(span.row);
+      spans.set(event.span_id, span);
+      if (placeholder) placeholder.hidden = true;
+      if (span.tool) {
+        toolCount += 1;
+        count.textContent = countText(toolCount, "{count} tool call", "{count} tool calls");
+      }
     }
   }
 

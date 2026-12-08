@@ -139,6 +139,16 @@ codegraph_adapter: intranet_codegraph:create_adapter
 3. 在桌面页面用一条真实、经业务方或开发核对的需求运行 **Run Analysis**。选择同时涉及文档规则和代码调用关系的案例，例如 Mandatory Outbound Campaign 的频控豁免。核对 Domain 读到实际页版本，Code 调用真实 CodeGraph 并读到相同提交的源码，Main 引用对应 Evidence 形成报告。若文档与代码不同，报告应说明差异并引用两侧证据。用同一需求在 Chat 追问一个影响点，核对回复能否直接回答追问，以及报告与回复是否写清适用条件和证据缺口。
 4. 保存 `run_id`、页版本、Git SHA、索引 ID 和已核实的结论。服务端控制台按 `DHUB_LOG_LEVEL`（默认 `INFO`）输出知识快照、仓库固定、CodeGraph 加载和索引查询、每次 LLM 调用的耗时，网关返回 usage 时附带 Token 数，运行结束时输出总耗时、调用次数和 Token 合计。刷新页面或调用 `GET /api/runs/{run_id}` 和 `GET /api/runs/{run_id}/events?after_seq=0` 核对回放。再测一次索引不可用或 SHA 不匹配，确认 Git 调查能继续且报告显示缺口。
 
+### 部署版本与流式复测
+
+1. 从目标 checkout 重启单进程 Uvicorn。确认旧进程已退出、代理指向此次进程，记录该 checkout 的 Git SHA、服务端启动时间和 `GET /api/health` 返回的 `asset_build`。
+2. 在桌面 Chrome 打开 DevTools 的 Network，启用 **Disable cache** 后刷新原页面。页面的 `dhub-asset-build` 元数据、CSS、JS、ES module 和 Chat 图表的 iframe/脚本应使用相同指纹。刷新保留 Chat 所在 origin 和 profile 的站点存储。若需复现旧页面或对比版本，先记录旧页的指纹、首个 Console 错误和资源状态。
+3. 代理将 `/assets/{asset_build}/` 路由到本版应用或对应的不可变资源。入口 HTML 应可重新验证，API 和 NDJSON 流绕过缓存。对 Chat 和 Report 的流关闭响应缓冲和会延迟小块输出的压缩/转换。以实际代理的最短空闲时限设置更短的 `DHUB_STREAM_HEARTBEAT_SECONDS`。默认间隔 12 秒。使用有静默间隔的运行核对多条心跳在响应结束前逐条到达，例如用 `curl -N` 或浏览器流读取时间戳。分别记录代理空闲与总连接限制、给模型的单次超时和 Agent 总时限。
+4. 记录 Chat 最后到达的帧和 `X-DHub-Request-ID`，用同一 ID 对照队列、模型往返和终态日志。Report 检查 POST 是否出现、HTTP 状态和 `run_id`。202 之后对照 `queued`、`run.started`、`run.finalizing` 和终态。断线重连继续读取同一 `run_id`，核对排队与执行时长。测试 Chat 在运行中断开之后 Report 的等待；同时用真实负载确认队列容量和等待配置是否合适。
+5. 核对 SQLite 文件与 WAL 路径的写权限、磁盘余量及重启恢复。用相同协议、主机、端口和浏览器 profile 验证原 Chat 会话、存储权限及配额。浏览器本地保留问题、答复与受限调查摘要，内网需确认这类字段的留存许可。诊断保留 ID、状态、摘要和时长等必要元数据即可。
+
+[DHUB-004 内网证据与复测](../ledger/2026-12-08-chat-report-failure-diagnostics.md#7-内网复测所需最小证据) · [接口与浏览器历史](../contracts/api-ui-trace.md#聊天长度与浏览器历史)
+
 ### 区分失败与部分完成
 
 - `partial` 可来自正式报告仍有调查缺口、中文生成失败或仅完成取证。先看 `report_status`，再结合 `investigation_status`、`localization_status` 和 `open_questions` 判断可用范围。

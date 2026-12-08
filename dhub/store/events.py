@@ -12,6 +12,7 @@ TRACE_FIELDS = {
     "agent_id",
     "status",
     "elapsed_ms",
+    "queue_wait_ms",
     "stage",
     "tool_name",
     "input_summary",

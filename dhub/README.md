@@ -1,6 +1,6 @@
 # DHub 源码导读
 
-从 [app.py](app.py) 跟一条网页请求，从 [analyzer.py](analyzer.py) 跟一次调查。FastAPI 接收分析和聊天请求，两种请求都进入同一个单工作线程。`analyzer.py` 为每次请求固定资料版本，创建 `AgentRuntime`，再交给 Main。
+从 [app.py](app.py) 跟一条网页请求，从 [analyzer.py](analyzer.py) 跟一次调查。Chat 和 Report 经同一个有界队列进入单工作线程。`analyzer.py` 从准备资料快照起计时，创建 `AgentRuntime`，再交给 Main。
 
 ## 当前 V1 架构
 
@@ -13,7 +13,7 @@
 | 路径 | 入口 | 交付 |
 | --- | --- | --- |
 | 影响分析 | `POST /api/runs` → `analyzer.analyze()` → `Main.analyze()` | 应用保留原始需求和提交语言，从准备快照起计时。Main 用英文调查指南组织动态核查，在预留时间内完成英文评估及所选语言的说明。SQLite 保存各阶段状态、可用报告、证据和 Trace |
-| Agent Chat | `POST /api/chat/stream` → `analyzer.answer_chat()` → `Main.reply()` | Main 接收当前问题和近期对话，按需派发英文调查任务。流返回计划、Trace、证据和最终回复。浏览器保存会话和每轮证据 |
+| Agent Chat | `POST /api/chat/stream` → `analyzer.answer_chat()` → `Main.reply()` | Main 接收当前问题和近期对话，按需派发英文调查任务。流按请求 ID 交付进度、证据和终态。浏览器从提交开始保存问题、答复和受限的调查摘要 |
 
 在线模式共用 Main 的 `main → delegate → main` 循环。Main 按问题选择 Domain、Code 和补查顺序，复杂调查可以发布并修订计划。Domain 查 Confluence，Code 查固定 Git 提交和匹配的 CodeGraph。两者把 findings 和新读到的证据交回 Main。离线模式使用合成资料和固定脚本，仍经由同一套资料工具和报告校验。 [Agent 职责](agents/README.md) · [V1 报告语言](../docs/specs/v1/language.md)
 
@@ -28,6 +28,7 @@
 | Checklist、影响判断、引用校验和双语报告 | [reports/](reports/README.md) |
 | 网关地址、请求协议、工具消息与模型错误 | [llm/](llm/README.md) |
 | 本机默认配置、站点 YAML、环境变量 | [config/](config/README.md) |
+| 入队、排队时限与单 worker 调度 | [agents/dispatch.py](agents/dispatch.py) · [配置](config/README.md) |
 | 运行状态、SQLite、事件游标与历史回放 | [store/](store/README.md) |
 | 分析页、聊天页、语言切换与证据跳转 | [static/](static/README.md) |
 

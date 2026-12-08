@@ -4,30 +4,49 @@ V1 沿用运行及事件接口。请求中的 `locale` 选择报告说明语言�
 
 ## 最小运行服务
 
-FastAPI 接收需求并运行 LangGraph。单进程后台执行分析，SQLite 保存运行记录、报告、Trace 和计划版本。开发部署支持 `demo` 和 `project` 两种配置，固定到一次运行的资料快照。演示模式醒目标明使用合成资料，项目模式如实报告数据源状态。
+FastAPI 接收需求并运行 LangGraph。一个进程中的 Chat 和 Report 共用一个执行 worker。SQLite 保存 Report 请求、报告、Trace 和计划版本。开发部署支持 `demo` 和 `project` 两种模式，每次调查固定资料快照。演示模式标明使用合成资料，项目模式显示数据源状态。
 
 | 方法与路径 | 契约 |
 | --- | --- |
-| `POST /api/runs` | 接收 `{"requirement":"…","locale":"zh-CN"}`。省略 `locale` 时默认 `en`。其他语言值、空白需求或在线分析的适用预留之和达到总时限时返回 `422`。创建记录后返回 `202` 和 `{run_id, status}` |
+| `POST /api/runs` | 接收 `{"requirement":"…","locale":"zh-CN"}`。省略 `locale` 时默认 `en`。创建记录后返回 `202` 和 `{run_id, status:"queued"}`。请求校验或报告预留之和达到总时限返回 `422`。预留冲突附 `reserved_seconds` 和 `run_timeout_seconds`。拒绝发生在创建记录前 |
 | `GET /api/runs?limit=50` | 按创建时间倒序返回 `{"runs":[…]}`，每项含 `run_id`、`requirement`（前 300 字符）、`data_mode`、`status`、`created_at`、`finished_at` 和已保存的 `locale`，不含报告和 Trace。`limit` 为 1–200 |
-| `GET /api/runs/{run_id}` | 返回运行记录、已保存的 `locale`、`source_snapshot`、`report` 和可读的 `error`（如有）。报告生成前 `report` 为 `null`。V0 记录可缺少 `locale` |
+| `GET /api/runs/{run_id}` | 返回运行记录、`locale`、`source_snapshot`、`report`、可读的 `error` 以及 `queue_wait_ms` 和 `execution_ms`。时长字段在对应阶段结束后可用。报告存储前 `report` 为 `null`。V0 记录可缺少 `locale` |
 | `GET /api/runs/{run_id}/events?after_seq=0` | 返回序号大于 `after_seq` 的事件，按 `seq` 递增。响应包含 `events` 和 `next_after_seq`，空列表沿用游标。可以用固定页长分批读取 |
 | `GET /api/runs/{run_id}/stream?after_seq=0` | 随运行逐条发送同一事件序列。收到终态事件后结束，可用最后处理的 `seq` 恢复读取 |
-| `POST /api/chat` | 接收 `{"message":"…","history":[{"user":"…","assistant":"…"}]}`，完成后返回 `{"reply":"…"}`。`history` 可省略 |
+| `POST /api/chat` | 接收 `{"message":"…","history":[{"user":"…","assistant":"…"}],"request_id":"<UUIDv4>"}`。`history` 和 `request_id` 可省略。完成后保留原响应 `{"reply":"…"}` |
 | `POST /api/chat/stream` | 接收同一聊天请求，逐条发送本轮调查、计划和终态事件 |
+| `GET /api/health` | 返回 `status`、`data_mode`、`chat_mode`、进程的 `asset_build` 及 `chat_limits`（`user_chars`、`assistant_chars`、`history_turns`、`context_chars`） |
 
 未知运行返回 `404`。`source_snapshot` 包含知识快照 ID、导入覆盖范围和仓库列表，每条记录含仓库标识、分支、提交及可用性。缺失字段反映为未知或不可用。仓库在 detached HEAD 时分支可以为空，commit SHA 仍用于定位。
 
 | 运行状态 | 含义 |
 | --- | --- |
-| `queued` / `running` | 已接收，等待执行或调查进行中 |
+| `queued` / `running` | 已接收并等待执行，或已开始准备资料、调查或收尾。Report 在首次进入英文收尾或已获英文草稿开始校验时写入 `run.finalizing`。浏览器按此显示收尾中，快照仍使用 `running` |
 | `succeeded` | 已交付通过校验的正式评估，适用的生成阶段完成 |
 | `partial` | 已有可用结果，包括正式报告仍有调查缺口、中文失败而保留英文评估、仅完成取证，以及离线非样例的受限结果 |
 | `failed` | 未交付可用评估或证据，或运行被中断。`error` 给出简短原因，Trace 仍可查看 |
 
-流式接口使用 `application/x-ndjson`，每个 UTF-8 JSON 对象占一行。分析页断线后从最近的 `seq` 继续，刷新可用相同 `run_id` 回放计划与 Trace。服务端在同一事务中保存报告（如有）、运行终态和 `run.finished`。进程重启后，中断运行进入 `failed`，打开的调用以中断原因结尾，已有事件可回看。
+队列满或服务停止接收任务时，提交返回 HTTP `503` 和 `X-DHub-Error-Code: QUEUE_FULL` 或 `SERVICE_STOPPING`。默认最多 8 个待执行任务，入队 120 秒仍未开始则结束为 `QUEUE_TIMEOUT`。Report 在原记录上写入失败终态。已接收的 Chat 流用 `chat.error`，同步 Chat 用 HTTP `503`。排队计时独立于准备快照时开始的 Agent 预算。断开 Chat 流可移除仍在排队的 Chat。已开始的 Chat 继续执行至结束或运行时限，底层外部调用的实际释放由适配器决定。Report 流断开后任务继续执行。 [配置](../../dhub/config/README.md#运行模式与路径)
 
-聊天事件按到达顺序处理，终态为 `{"type":"chat.completed","reply":"…"}` 或 `{"type":"chat.error","status":502,"detail":"…"}`，其中 `status` 是语义状态码。本轮登记了证据时，终态前先发送 `{"type":"chat.evidence","evidence":[…]}`，结构与报告证据相同，`excerpt` 最多 2000 字符，超出时标记 `excerpt_truncated`。证据 ID 在每轮聊天内从 E1 编号。请求体校验仍返回 HTTP `422`。聊天页面把会话列表和问答文本（含各轮证据）保存在浏览器 `localStorage`，每个标签页记住当前会话。调查步骤和计划只在当前页面显示。最终聊天文本在校验后随 `chat.completed` 发送，分析报告随终态从运行快照读取。
+### 流式消息与错误
+
+两条流使用 `application/x-ndjson`，每个 UTF-8 JSON 对象以换行结束。静默期间默认每 12 秒发送 `heartbeat`，携带 `at` 和本流的 `request_id` 或 `run_id`。活跃业务事件重置保活间隔。响应带 `Cache-Control: no-store, no-transform` 和 `X-Accel-Buffering: no`。`heartbeat` 是传输消息，SQLite 回放仅保存带 `seq` 的业务事件。Report 流已开始后如果 SQLite 暂时无法读写，可发送无 `seq` 的 `stream.error`（`category: storage`、`error_code: STORE_ERROR`）并结束订阅。客户端复用 `run_id`，游标保留在最后成功处理的业务事件。
+
+Report 在同一事务中保存报告（如有）、终态和 `run.finished`。连接中断后，页面用相同 `run_id` 和最后成功处理的 `seq` 续读，忽略重发的已处理事件。瞬时网络、服务错误或无终态的干净 EOF 最多自动恢复三次。非法 NDJSON、序号不连续或渲染失败会提示手动重试该运行。成功的快照可在渲染失败后重渲染。终态写入发生短暂 SQLite 错误时重试同一事务；两次均失败且工作已结束时，存储恢复后用 `STORE_ERROR` 结束残留运行并保留已写入的 Trace。进程重启时其余未完成记录以 `RUN_INTERRUPTED` 结束。
+
+Chat 的 HTTP 响应通过 `X-DHub-Request-ID` 返回关联 ID。提交有效 UUIDv4 时使用该值，否则省略时由服务生成。校验拒绝也提供关联 ID，用于对照后台日志。`request_id` 只负责诊断关联。流中所有帧带此 ID 和时间 `at`。`chat.status` 先写 `queued`，真正执行时写 `running` 和 `queue_wait_ms`。`chat.completed` 携带 `reply` 与执行时间。`chat.error` 携带语义 HTTP 状态、`category`（`agent` 或 `queue`）、`error_code` 和安全的 `detail`。本轮登记了证据时，成功或失败终态前发送一次 `chat.evidence`，结构与 Report 证据相同，摘录最多 2000 字符，超出时标记 `excerpt_truncated`。证据 ID 每轮从 E1 开始。后台继续完成与浏览器已收到属于各自的可观测状态。
+
+请求拒绝使用实际 HTTP 状态；应用可附 `X-DHub-Error-Code` 和 `X-DHub-Error-Category`。HTTP `422` 结构化字段只提供出错字段、类型和约束。技术详情分别显示网络、HTTP、流协议、Agent、页面显示和存储，以及队列和页面版本。日志关联 Chat 的 `request_id` 或 Report 的 `run_id`，记录阶段、队列及执行耗时、错误码和安全摘要。
+
+### 聊天长度与浏览器历史
+
+发送与接收按去掉首尾 Unicode 空白后的码点数计量。当前问题与每轮历史的 `user` 必须为 1–8000 字符，历史 `assistant` 为 1–12000 字符。HTTP 请求体最多 12 轮；模型上下文按从近到远取成对问答，含当前问题在内最多 32000 字符。浏览器仅选取有成功答复且长度有效的轮次，省略过长或超预算问答时显示提示。历史保留完整原文和答复。
+
+浏览器在发出 Chat 请求前保存问题、时间、ID 和状态。进行中写入会节流，终态立即尝试写入。历史加载兼容旧问答，旧单会话迁移成功写入后才移除原 key。每轮缓存最近 6 个简化计划、120 条白名单 Trace 摘要及至多 50 条证据（摘录各 500 字符）。历史中可跳转到仍有对应摘要的工具调用；实时视图提供更多内容。配额用尽或禁用存储时原记录保留，新内容在本标签页可读并提示保存状态。打开页面时遗留进行中的 Chat 显示为中断、后台结果未知。阶段 A 能恢复的范围取决于浏览器已收到并成功保存的帧。
+
+### 页面资源版本
+
+入口 HTML 用 `Cache-Control: no-cache` 和 ETag 重新验证。进程启动时生成资源快照，HTML 从 `/assets/{asset_build}/…` 加载脚本、样式、相对模块和图表渲染器，资源按内容指纹可长期缓存。旧指纹请求返回 `410`。页面通过 `/api/health` 识别进程切换，提交携带 `X-DHub-Asset-Build` 时服务核对版本，不匹配返回 `409 ASSET_BUILD_MISMATCH`。页面提示刷新并保留站点存储。未携带该头的 API 调用仍可提交。 [部署核对](../deployment/intranet-poc-handoff.md#部署版本与流式复测)
 
 ## 影响报告约定
 
@@ -72,9 +91,9 @@ FastAPI 接收需求并运行 LangGraph。单进程后台执行分析，SQLite �
 | 字段或规则 | 用途 |
 | --- | --- |
 | `run_id`、`seq`、`at` | 分析事件附有运行 ID、连续递增序号及 ISO 8601 时间 |
-| `type` | `run.started`、`run.finished`、`agent.started`、`agent.finished`、`tool.started`、`tool.finished`、`plan.updated`、`llm.finished`、`phase.issue`、聊天的 `chat.evidence` 或聊天终态 |
+| `type` | `run.started`、`run.finalizing`、`run.finished`、`agent.started`、`agent.finished`、`tool.started`、`tool.finished`、`plan.updated`、`llm.finished`、`phase.issue`、Chat 状态、证据和终态 |
 | `span_id`、`parent_span_id`、`agent_id` | 关联同一事件对和调用层级。Run 是根。`agent_id` 为 `main`、`domain`、`code`，Run 事件可为空 |
-| `status`、`elapsed_ms` | 开始时为 `running`。结束时记录实际结果和耗时。工具结束可为 `succeeded`、`partial`、`failed` 或 `timeout` |
+| `status`、`elapsed_ms`、`queue_wait_ms` | 状态开始时为 `running`，结束时记录结果及耗时。任务生命周期事件另记录排队耗时。工具结束可为 `succeeded`、`partial`、`failed` 或 `timeout` |
 | `stage` 或 `tool_name` | Agent 任务摘要或实际工具名。重复调用各有自己的 `span_id` |
 | `input_summary`、`output_summary`、`error_code`、`error_summary` | 白名单参数、结果及错误摘要。搜索摘要有实际范围、返回数、截断状态、`has_more` 和可用性警告。来源全部不可用时，工具 Trace 为 `failed`，搜索摘要为 `unavailable` |
 
@@ -137,7 +156,7 @@ CodeGraph 查询与续读用 `result_ref` 关联 Trace。Trace 记录来源名�
 
 - **输入区**提供 **Change Request** 文本框、**Use Example** 和 **Run Analysis**。创建运行后显示当前状态和资料模式。
 - **Report History** 是可收起的列表，显示最近 50 次运行的状态、需求、资料模式和时间。点击一项载入该运行的报告、计划和 Trace，当前运行高亮。
-- **聊天页**左侧列出已保存的会话，**New Chat** 开始新会话。回复中的 `[E3]` 等证据 ID 可点击，打开回复下方 **Sources** 中的原文摘录。当前页面产生的回复还可用 **View Tool Call** 跳到对应工具调用。
+- **聊天页**左侧列出本浏览器的会话。失败和中断轮次保留问题及已收到的调查，并可通过 **Reuse question** 把原问题填回输入框。回复中的证据 ID 可打开 **Sources**，对应工具调用仍在 Trace 时可使用 **View Tool Call**。
 - **报告区**把摘要和适用范围放在前面，随后展示影响项、风险或冲突、回归建议和待确认项。用 **Evidence-backed**、**Potential** 和 **Unverified** 标识证据状态。点击一条证据可查看来源定位，并高亮对应工具调用。
 - **Trace 区**按时间显示三个 Agent 的任务和下挂的工具调用。角色用名称、颜色和缩进识别，例如主 Agent 用蓝、业务调查用紫、代码调查用绿。每行显示工具名、状态和时间或耗时，展开后可看到参数摘要、命中数、证据 ID 和错误摘要。
 - **调查计划**展示版本、完成计数、范围、候选步骤、任务状态、修订原因和证据链接。用 **Previous Version** 和 **Next Version** 回看变化。聊天页的证据链接指向对应工具调用。

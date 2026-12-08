@@ -76,8 +76,9 @@ async function renderBlock(code, kind, updateLayout) {
     } else {
       const note = document.createElement("p");
       note.className = "chat-diagram-error";
-      note.textContent = "Could not render this diagram. Source shown below.";
+      uiText(note, "Could not render this diagram. Source shown below.");
       block.before(note);
+      void dhubUI.verifyBuild();
     }
   });
 }

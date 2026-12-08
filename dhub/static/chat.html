@@ -3,12 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="dhub-asset-build" content="__DHUB_BUILD__">
+  <meta name="dhub-chat-limits" content="__DHUB_CHAT_LIMITS__">
   <title>Agent Chat · DHub Process Impact Analyser</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/static/styles.css">
   <link rel="stylesheet" href="/static/chat-render/styles.css">
   <script src="/static/i18n.js" defer></script>
   <script src="/static/investigation.js" defer></script>
+  <script src="/static/reliability.js" defer></script>
   <script src="/static/vendor/markdown-it-15.0.3.min.js" defer></script>
   <script src="/static/chat.js" type="module"></script>
 </head>
@@ -29,6 +32,10 @@
       </nav>
     </div>
   </header>
+  <div class="shell notice" id="app-init" role="alert" hidden>
+    <span data-i18n="The page version could not be loaded consistently.">The page version could not be loaded consistently.</span>
+    <button class="button subtle" type="button" data-i18n="Refresh this page" onclick="location.reload()">Refresh this page</button>
+  </div>
 
   <main class="shell chat-workspace">
     <aside class="panel chat-sessions" aria-labelledby="sessions-title">
@@ -37,7 +44,7 @@
         <button class="button subtle" id="new-chat" type="button" data-i18n="New Chat">New Chat</button>
       </div>
       <div class="chat-sessions-body">
-        <p id="session-empty" class="muted empty-state" data-i18n="Saved chats appear here after the first reply." hidden>Saved chats appear here after the first reply.</p>
+        <p id="session-empty" class="muted empty-state" data-i18n="Sent messages appear here." hidden>Sent messages appear here.</p>
         <ul id="session-list" class="session-list" aria-label="Saved chat sessions" data-i18n-label="Saved chat sessions"></ul>
       </div>
     </aside>
@@ -58,14 +65,25 @@
 
       <form id="chat-form" class="chat-form" novalidate>
         <label class="visually-hidden" for="chat-input" data-i18n="Message">Message</label>
-        <textarea id="chat-input" name="message" rows="2" maxlength="8000" placeholder="Type a message…" data-i18n-placeholder="Type a message…" aria-describedby="chat-shortcuts" required></textarea>
+        <textarea id="chat-input" name="message" rows="2" placeholder="Type a message…" data-i18n-placeholder="Type a message…" aria-describedby="chat-shortcuts" required></textarea>
         <div class="form-footer">
           <span class="muted chat-shortcuts" id="chat-shortcuts" data-i18n="Enter to send · Shift+Enter for a new line">Enter to send · Shift+Enter for a new line</span>
           <button class="button primary" id="chat-send" type="submit" data-i18n="Send" disabled>Send</button>
         </div>
         <div class="chat-status" id="chat-status" role="status" hidden></div>
+        <div class="notice" id="chat-storage" role="status" hidden></div>
       </form>
     </section>
   </main>
+  <script>
+    document.addEventListener("DOMContentLoaded", () => {
+      if (document.documentElement.dataset.dhubReady) return;
+      document.getElementById("app-init").hidden = false;
+      document.querySelector("main form")?.addEventListener("submit", event => {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }, true);
+    });
+  </script>
 </body>
 </html>

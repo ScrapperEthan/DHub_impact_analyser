@@ -232,6 +232,7 @@ class AgentRuntime:
         self.limits: list[str] = []
         # Set when the model could not deliver the run's final output, as opposed to a bounded gap.
         self.failure: str | None = None
+        self._report_finalizing = False
         self._limitation_count = 0
         self._search_history: dict[str, deque[dict]] = defaultdict(lambda: deque(maxlen=MAX_SEARCH_HISTORY))
         self._retrieval_coverage: dict[str, list[dict]] = defaultdict(list)
@@ -253,6 +254,11 @@ class AgentRuntime:
             f"LLM calls={self.llm_calls} ({self.llm_seconds:.2f} s), source tools={self.tool_count}, "
             f"evidence={len(self.evidence)}, tokens {tokens}"
         )
+
+    def begin_report_finalization(self) -> None:
+        if not self._report_finalizing:
+            self._report_finalizing = True
+            self.emit({"type": "run.finalizing", "span_id": "run", "status": "running"})
 
     def has_tool_budget(self) -> bool:
         return self.tool_count < MAX_RUN_TOOLS and self.remaining() > 0

@@ -29,7 +29,7 @@ python -m pip download --only-binary=:all: -r requirements.txt -d wheelhouse
 
 打开[聊天页](http://127.0.0.1:8000/chat)，先问 **What is Frequency Cap?**，再问 **What about Inbound?**。聊天和报告共用 Main、Domain 与 Code。Main 按需调查，Chat 按对话语言回复。点击回复中的 `[E1]` 等引用，可查看 **Sources**。
 
-**Sessions** 中的会话保存在当前浏览器。应用最多把最近 12 轮问答送给模型，并按文本长度裁剪上下文。Chat 的计划和 Trace 随当轮请求流式显示。
+**Sessions** 保存问题、答复、状态和受限的调查摘要。App 最多发送 12 轮有效问答作为模型上下文，超出预算的部分仍可在浏览器历史查看。刷新可回看已保存内容，进行中的旧轮次会标出后台结果未知。 [聊天历史与诊断](docs/contracts/api-ui-trace.md#聊天长度与浏览器历史)
 
 ## 内网配置
 
@@ -69,7 +69,7 @@ Decision Process 的项目仓库基线是 `decision-engine-instant-decision-svc`
 
 ## 内网验证与排查
 
-用一个 Uvicorn 进程运行受控 PoC，访问控制由部署环境承担。应用使用一条工作线程处理分析和聊天。`/api/health` 会显示数据模式与网关模式，可先提交样例验证页面、资料覆盖和报告。
+用一个 Uvicorn 进程运行受控 PoC，访问控制由部署环境承担。分析和聊天共用有界队列和一条工作线程。`/api/health` 显示数据模式、网关模式和进程加载的资源版本。 [部署核对](docs/deployment/intranet-poc-handoff.md#部署版本与流式复测)
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v

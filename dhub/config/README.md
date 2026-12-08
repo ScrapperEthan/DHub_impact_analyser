@@ -15,11 +15,16 @@ FastAPI 启动时调用 `Settings.from_env()` 读取应用配置。优先级从�
 | `DHUB_RUN_TIMEOUT` / `run_timeout` | 从快照准备开始计时，默认 600 秒，范围为大于 0 至 3600 秒 |
 | `DHUB_REPORT_RESERVED_SECONDS` / `report_reserved_seconds` | 在线英文评估和校验预留，默认 60 秒 |
 | `DHUB_LOCALIZATION_RESERVED_SECONDS` / `localization_reserved_seconds` | 在线中文说明和收尾预留，默认 40 秒 |
+| `DHUB_QUEUE_MAX_PENDING` / `queue_max_pending` | 单 worker 之外可等待的 Chat 和 Report 任务总数，默认 8，须为正整数 |
+| `DHUB_QUEUE_WAIT_SECONDS` / `queue_wait_seconds` | 任务到达等待队列后可等待的秒数，默认 120，须为有限正数 |
+| `DHUB_STREAM_HEARTBEAT_SECONDS` / `stream_heartbeat_seconds` | 两条流静默时的保活间隔，默认 12 秒，须为有限正数 |
 | `DHUB_CODE_READ_MAX_CHARS` | `read_file` 单次源码窗口的默认及最大字符数，默认 10000，必须为正整数；同名站点 YAML 字段为 `code_read_max_chars` |
 
 配置文件和资料文件的相对路径从 DHub 仓库根解析。仓库数组中单项的 `path` 从数组文件所在目录解析。`ref` 省略时使用 `HEAD`，调查会固定到解析出的提交。 [资料接入](../sources/README.md) · [环境变量示例](../../.env.example)
 
 预留必须为有限正数。在线分析提交时按所选语言校验适用预留之和小于总时限，冲突时返回配置错误。默认英文留 540 秒准备与调查，中文留 500 秒准备与调查，英文评估截止在第 560 秒。提前完成即进入下一阶段。Chat 和离线 Demo 直接使用总时限。 [运行预算](../agents/README.md#预算与结束状态)
+
+队列适用单进程，排队时间与 Agent 总时限分别计算。按内网负载确认队列数和等待时限，确保保活间隔短于代理最短空闲时限，并通过实际网络检查保活是否逐条到达。 [部署核对](../../docs/deployment/intranet-poc-handoff.md#部署版本与流式复测)
 
 ## 模型设置
 

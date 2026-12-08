@@ -79,11 +79,11 @@ def answer_chat(settings: Settings, messages: list[dict], emit=None) -> str:
         with tracing_context(enabled=False):
             runtime = _start_runtime(settings, RunBudget.start(settings), emit, lambda snapshot: None)
             reply = MainProcessImpactAnalyser(runtime).reply(messages)
-        if runtime.evidence:
-            emit({"type": "chat.evidence", "evidence": _chat_evidence(runtime.evidence)})
         outcome = "partial" if runtime.limits else "succeeded"
         return reply
     finally:
+        if runtime and runtime.evidence:
+            emit({"type": "chat.evidence", "evidence": _chat_evidence(runtime.evidence)})
         log.info("Chat %s in %.2f s · %s", outcome, monotonic() - start, runtime.usage_summary() if runtime else "no runtime")
 
 

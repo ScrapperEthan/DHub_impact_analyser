@@ -7,6 +7,7 @@
 | ID | 事项 | 优先级 | 状态 | 记录日期 |
 | --- | --- | --- | --- | --- |
 | DHUB-001 | [V1 Time Budget 与报告生成降级修复](2026-12-07-v1-time-budget-report-recovery.md) | P0 | Local verified（待内网复测） | 2026-12-07 |
+| DHUB-004 | [Chat 失败、历史缺失与报告无响应](2026-12-08-chat-report-failure-diagnostics.md) | P1 | Local verified（A，待内网复测；B 待实施，C 暂缓） | 2026-12-08 |
 
 ## 使用约定
 

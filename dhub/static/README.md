@@ -5,10 +5,10 @@
 | 要修改 | 入口 |
 | --- | --- |
 | 提交分析、查看报告历史、断线续读 | [index.html](index.html) · [app.js](app.js)。使用 `run_id` 取快照和事件，按 `after_seq` 续接 |
-| 多轮聊天、浏览器会话、证据引用 | [chat.html](chat.html) · [chat.js](chat.js)。发送近期问答，消费当轮计划、Trace、证据和回复 |
+| 多轮聊天、浏览器会话、证据引用 | [chat.html](chat.html) · [chat.js](chat.js) · [chat-history.js](chat-history.js)。在提交和终态尝试保存，用独立历史副本限制模型上下文 |
 | 页面文案和语言偏好 | [i18n.js](i18n.js)。两页使用同一个 `dhub.ui.locale` |
 | 英文 Checklist、正文、证据和历史格式 | [report-view.js](report-view.js)。按 Checklist 版本选择动态分组或旧视图，按 `language_policy` 和 `explanation_locale` 显示报告 |
-| NDJSON、计划与 Trace 组件 | [investigation.js](investigation.js)。共用事件读取、计划版本、证据定位和 Trace 展开 |
+| NDJSON、诊断、计划与 Trace 组件 | [reliability.js](reliability.js) 读取流并区分协议与传输故障，[investigation.js](investigation.js) 显示计划与 Trace |
 | Chat Markdown 与流程图 | [markdown.js](chat-render/markdown.js) 渲染文本，[diagrams.js](chat-render/diagrams.js) 把 Mermaid 或 Flowchart 交给隔离的 [frame.html](chat-render/frame.html) 渲染。依赖位于 [vendor/](vendor/) |
 | 页面样式 | [styles.css](styles.css) |
 
@@ -22,4 +22,6 @@
 
 动态 Checklist 按 Domain、BA/Dev/QA、具体核查项分组。每个 Domain 始终显示调查覆盖和缺口。角色没有条目时显示 No checklist items，计数依据实际条目数和已核查数。 [动态 Checklist 规格](../../docs/specs/v1/dynamic-checklist.md)
 
-分析历史来自 SQLite。Chat 会话、问答及证据保存在浏览器，当前会话 ID 按标签页记忆。调查中默认展开计划和聊天工具调用。报告或聊天回复就绪后，相关详情自动收起，正在操作的区域保持展开。点击标题可再次展开，聊天中的「查看工具调用」会打开对应 Trace。修改前端后，在桌面尺寸检查提交、实时事件、证据跳转和刷新回放。 [API 契约](../../docs/contracts/api-ui-trace.md) · [桌面验收](../../docs/validation/v1-acceptance.md)
+分析历史来自 SQLite。Chat 保存完整的用户问题和成功答复，以及受限计划、证据、Trace 和终态。每个标签页记住当前会话。刷新后遗留进行中的轮次会显示后台结果未知，已到达且保存的内容仍可查看。调查中默认展开计划和聊天工具调用，交付就绪后可折叠，正在操作的区域保持展开。已保存的答案可在页面渲染故障后重新显示。 [聊天历史与诊断契约](../../docs/contracts/api-ui-trace.md#聊天长度与浏览器历史)
+
+每个进程通过 [assets.py](../config/assets.py) 固定同一份 HTML 和静态资源，脚本相对导入与外部资源共用构建路径。页面资源缺失时显示刷新提示。修改后需要重启本地服务，测试需覆盖桌面下的提交、入队等待、保活、证据跳转、断线重放及历史迁移。 [部署核对](../../docs/deployment/intranet-poc-handoff.md#部署版本与流式复测) · [桌面验收](../../docs/validation/v1-acceptance.md#dhub-004-运行可靠性)

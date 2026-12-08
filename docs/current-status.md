@@ -1,8 +1,8 @@
 # DHub Process Impact Analyser — Current Status
 
-- 更新日期：2026-12-07
-- 当前阶段：V1 动态 Checklist、双语报告、DHUB-001 时间预算与报告收尾及 Communication & Writing V2.1 的加载契约已通过本地测试；真实内网案例和新版写作质量待验收
-- 本地验证范围：以 `0b932eb` 为基线的 DHUB-001 修复和写作升级，覆盖阶段时限、证据保留、双语交付、状态与 Trace 回放及新版写作 Prompt 加载
+- 更新日期：2026-12-08
+- 当前阶段：[DHUB-004](ledger/2026-12-08-chat-report-failure-diagnostics.md) 阶段 A 已本地实施并通过完整回归和桌面验收。内网原故障路径、代理保活、目标部署、真实业务案例和新版写作质量仍待验证
+- 本地验证范围：以 `c480a99` 为基线的阶段 A 工作区，覆盖 Chat 保存、失败证据、版本指纹、队列与心跳、Report 回放及诊断。全量回归包括 DHUB-001 阶段预算、双语和降级交付、动态 Checklist 与原写作 Prompt 加载
 - V0 内网交接文档基线：`b21bf19`，包含 V0 验收范围、桌面端约定和内网交接说明。
 
 本文是项目动态进度的统一入口。区分本地已实现、自动化测试通过、内网已验证和待确认。需求范围、接口契约和未来路线图分别见 [PoC Requirements](specs/v0/poc-requirements.md)、[Expected Tools](contracts/expected-tools.md) 和 [Roadmap](README.md#版本路线图)。
@@ -23,10 +23,10 @@
 | V1 调查语言 | 中文需求在分析前标准化为英文，原文单独保存。报告和 Chat 共用英文调查规则，Confluence 检索入口拒绝含中文的关键词并提供英文重试提示。代码与图查询允许真实标识符。离线中文样例映射到同一英文需求，无法标准化的离线输入交付说明和缺口。 [语言规则](specs/v1/language.md) |
 | V1 界面与报告语言 | Main 先生成并校验英文 Canonical Assessment 及证据引用。英文报告复用评估，中文终稿只翻译允许的说明字段。两种报告共用英文结构、状态、证据和回归覆盖。中文生成失败时显示已校验的英文评估并标记运行 `partial`。SQLite 保存统一评估、终稿及同次证据，按报告策略标记兼容历史 V0、V1。 [修订规格](specs/v1/language.md) |
 | 聊天与报告的表达 | Communication & Writing V2.1 已本地接入：共用 Humanizer / Clear Explain 启发的独立写作规则，新增核心原理、类比边界、具体业务推演、可验证解释、按内容选择图表及报告分层表达。Chat 10 组示例，Report 中英文各 11 组配对示例。Chat 跟随对话语言，英文评估解释影响机制和角色核查，中文仅改善冻结评估的获准说明。三个加载入口已通过模拟网关回归测试；真实模型可读性、语义保真与耗时 A/B 待验收。未新增 Agent、模型调用或依赖。 [提示词](../dhub/prompts/README.md#终稿表达规则) |
-| Web UI 与存储 | 桌面端分析和聊天、流式调查与计划、SQLite 报告及 Trace 回放、浏览器本地聊天会话 |
+| Web UI 与存储 | 桌面端分析和聊天经有界队列使用一个 worker。Report 从 SQLite 按 ID 与游标回放，Chat 浏览器保存问题、终态和受限调查摘要。两条流有静默保活和关联诊断。 [API 契约](contracts/api-ui-trace.md) |
 | 模型适配 | offline、Responses、Chat Completions 适配器；内网 provider 以实际环境为准 |
-| 自动化测试 | 2026-12-07 本地 `unittest discover -s tests -v` 56/56 和 `pip check` 通过。可控时钟和模拟网关覆盖阶段时限、提前交付、迟到结果隔离、证据复用、降级和诊断，原 Checklist、Chat、离线报告及回放用例通过。 [验收记录](ledger/2026-12-07-v1-time-budget-report-recovery.md#8-处理记录与关闭条件) |
-| 桌面端验收 | 2026-12-04 使用 Playwright 驱动本机 Chrome，在 1440 × 1080 下核对中英文角色分组、六种状态、空 Domain、覆盖说明和计数，并验证证据、Trace、回归场景、界面切换、刷新与历史回放。频控样例生成 9 条核查，Decision Kernel 在 BA、Dev、QA 下各有 2 条。使用离线演示和合成历史、覆盖及失败样本，浏览器日志无应用错误 |
+| 自动化测试 | 2026-12-08 全量 Python 66/66，JS 5/5，依赖检查通过。新增 Chat 失败诊断、存储、资源一致性、真实回环流保活与断线续读、排队和证据保护测试。 [验收记录](ledger/2026-12-08-chat-report-failure-diagnostics.md#92-自动化与桌面验收记录) |
+| 桌面端验收 | 2026-12-08 Chrome 1440 × 900 跑 15/15。离线和模拟网关覆盖中英文、中文失败回退、仅取证、Chat 历史与证据、队列状态、资源异常及 Report 恢复。 [测试入口](../tests/README.md#运行可靠性验收) |
 
 2026-12-07 Communication & Writing V2：以 `0b932eb` 为基线，在已有未提交改动上更新 Prompt、三个加载入口、测试及文档。本地虚拟环境执行 `unittest discover -s tests -v`，56/56 通过（52.552 秒）；模拟网关验证加载顺序、无额外 Writer、英文收尾、中文回退及原有契约。尚未执行真实模型 A/B、内网案例和 BA/Dev/QA 阅读验收；不将自动化通过视为表达质量已提升。 [写作质量验收](validation/v1-acceptance.md#communication--writing-v21-验收)
 
@@ -52,12 +52,15 @@
 | 内网 LLM 网关 | 已接通 | 沿用已可用的 provider、配置及凭证注入，不重复实现 |
 | Impact Report 生成 | 已跑通 | 较早提交已在内网成功生成报告；尚不代表真实文档、代码及图证据链全部验收通过 |
 | V1 动态 Checklist 和双语报告 | DHUB-001 本地验证通过，待内网复测 | 12-04 跨渠道频控案例耗尽原时限。内网用简单及跨渠道需求复验中英文报告，并以短预算核对收尾和降级。由 BA、Dev、QA 复核核查粒度、覆盖和证据。 [DHUB-001](ledger/2026-12-07-v1-time-budget-report-recovery.md) |
+| Chat 历史、Report 排队及流式交付 | DHUB-004 A 本地验证通过，待内网复测 | 以原请求、目标进程与资源指纹、真实代理、网关、SQLite 和浏览器存储核对故障路径。 [内网待确认项](ledger/2026-12-08-chat-report-failure-diagnostics.md#93-仍需内网确认) |
 | 最新本地代码同步内网 | 待确认 | 核对本地目录重构、工具契约、内网扩展的合并及目标环境测试 |
 | 真实 Git 仓库绑定 | 待确认 / 验证 | 核对 `decision-engine-instant-decision-svc` 的 `dev`（或 `origin/dev`）、实际路径、固定 SHA 和原文读取 |
 | 真实 CodeGraph 复用 | 待确认 / 验证 | 复用 MDC Assistant 的 CodeGraph 相关 Tools 和底层查询、索引读取实现，由 DHub 自己调用；不接入或依赖 MDC Assistant 应用本身 |
 | 完整证据链及真实需求质量 | 待验收 | 核对文档页版本、源码行号、图索引身份、影响结论和可回放 Trace |
 
 ## 3. 下一步（内网联调）
+
+优先按 [DHUB-004 内网待确认项](ledger/2026-12-08-chat-report-failure-diagnostics.md#93-仍需内网确认) 重跑原故障路径。阶段 B 先确认认证、所有权和留存，再引入 Chat SQLite 与授权回放，以及独立收尾和协作取消。并发评估属于阶段 C。 [实施方案](ledger/2026-12-08-chat-report-failure-diagnostics.md#51-实施顺序与迁移方案)
 
 1. 同步最新本地提交与内网已有扩展，保留已经可用的 Confluence 和 LLM 接入；运行依赖检查及测试。
 2. 核实真实 Git checkout、固定 SHA、搜索与原文读取；如已接好，仅核对而不重复实现。
@@ -82,7 +85,7 @@
 | --- | --- | --- |
 | 1 | 阅读较长的报告时，需要滚动经过多个 Domain 才能找到核查项和回归建议 | 先为结论、领域核查和回归建议提供页内导航，再评估核查详情的分组折叠。用中英文报告和 V0/V1 历史报告核对定位及证据链接 |
 | 2 | 展开长计划后，Trace 仍会被推到下方。查看证据和原始调用时需要在两栏之间跳转 | 为计划、Trace 和证据试做同一侧栏内可切换的视图。核对实时事件、计划版本切换、证据定位和历史回放中的键盘焦点 |
-| 3 | 聊天历史能回放答复和证据。当轮的计划版本和工具调用详情目前随实时会话展示 | 需要完整回放时，先确定每轮保存的范围和存储上限，再实现从历史引用定位工具调用，并验证旧会话可以继续打开 |
+| 3 | 聊天历史现可回放已保存的答复、状态和受限计划/Trace/证据。进行中的轮次由标签页订阅 | 阶段 B 接入授权后的任务与事件持久化，使刷新和断线能继续回放服务端记录。 [DHUB-004 B](ledger/2026-12-08-chat-report-failure-diagnostics.md#51-实施顺序与迁移方案) |
 
 ## 5. 维护约定
 

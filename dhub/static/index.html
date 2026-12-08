@@ -3,11 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="dhub-asset-build" content="__DHUB_BUILD__">
   <title>DHub Process Impact Analyser</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/static/styles.css">
   <script src="/static/i18n.js" defer></script>
   <script src="/static/investigation.js" defer></script>
+  <script src="/static/reliability.js" defer></script>
   <script src="/static/report-view.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
@@ -28,6 +30,10 @@
       </nav>
     </div>
   </header>
+  <div class="shell notice" id="app-init" role="alert" hidden>
+    <span data-i18n="The page version could not be loaded consistently.">The page version could not be loaded consistently.</span>
+    <button class="button subtle" type="button" data-i18n="Refresh this page" onclick="location.reload()">Refresh this page</button>
+  </div>
 
   <main class="shell workspace">
     <form id="requirement-form" class="panel request-panel" novalidate>
@@ -40,11 +46,12 @@
       </div>
       <textarea id="requirement" name="requirement" rows="4" placeholder="Describe the proposed change, affected channels, and expected behavior" data-i18n-placeholder="Describe the proposed change, affected channels, and expected behavior" required></textarea>
       <div class="form-footer">
-        <button class="button primary" id="submit" type="submit" data-i18n="Run Analysis">Run Analysis</button>
+        <button class="button primary" id="submit" type="submit" data-i18n="Run Analysis" disabled>Run Analysis</button>
         <div class="run-meta" aria-live="polite">
           <span id="run-status" class="tag" hidden></span>
           <span id="data-mode" class="tag" hidden></span>
           <span id="run-id" class="run-id"></span>
+          <span id="run-timing" class="muted run-id"></span>
         </div>
       </div>
       <div id="notice" class="notice" role="status" hidden></div>
@@ -95,5 +102,15 @@
       </div>
     </div>
   </main>
+  <script>
+    document.addEventListener("DOMContentLoaded", () => {
+      if (document.documentElement.dataset.dhubReady) return;
+      document.getElementById("app-init").hidden = false;
+      document.querySelector("main form")?.addEventListener("submit", event => {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }, true);
+    });
+  </script>
 </body>
 </html>

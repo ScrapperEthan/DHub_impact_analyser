@@ -361,10 +361,13 @@ class ChatTest(unittest.TestCase):
             self.assertEqual(set(response.json()), {"reply"})
             self.assertIn("both Inbound and Outbound", response.json()["reply"])
             response = client.post("/api/chat/stream", json={"message": "你好"})
+            events = [json.loads(line) for line in response.iter_lines()]
             self.assertEqual(
-                [json.loads(line)["type"] for line in response.iter_lines()],
+                [event["type"] for event in events if event["type"] not in {"chat.status", "heartbeat"}],
                 ["agent.started", "agent.finished", "chat.completed"],
             )
+            self.assertEqual([event["status"] for event in events if event["type"] == "chat.status"], ["queued", "running"])
+            self.assertEqual({event["request_id"] for event in events}, {response.headers["X-DHub-Request-ID"]})
             streamed = [json.loads(line) for line in client.post(
                 "/api/chat/stream", json={"message": "What is Frequency Cap?"},
             ).iter_lines()]

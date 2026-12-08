@@ -9,6 +9,7 @@ Main 决定查什么、何时补查、如何交付。Domain 和 Code 负责取�
 | [code.py](code.py) | 核对指定提交的实现、配置、调用依赖和现有测试 |
 | [planning.py](planning.py) | 校验计划目标、范围、任务 ID、状态和公开备注 |
 | [runtime.py](runtime.py) | 加载提示词、执行模型和工具调用、控制时限，记录 Token、搜索历史、工具错误和证据 |
+| [dispatch.py](dispatch.py) | 为 Chat 和 Report 限制排队容量和等待时间，跟踪活跃任务，用单 worker 执行并提供请求日志关联 |
 
 ## 共享调查循环
 
@@ -27,5 +28,7 @@ Main 决定查什么、何时补查、如何交付。Domain 和 Code 负责取�
 `AgentRuntime.chat()` 在当前发送的 system 消息副本附上阶段、总剩余时间和实际剩余计数。准备、标准化、Main 和 Investigator 共享调查截止时间。临近截止时停止新派单、资料工具和模型计划更新。工作线程只执行外部调用，Runtime 在调用线程接收及时返回的结果并登记证据和 Trace。适配器可继续执行已超时的操作，迟到结果会被丢弃。
 
 Main 保留提前返回的有效评估。调查到期时闭合开放任务，将现有计划、findings、证据和缺口交给同一 Main 的无工具英文收尾调用，格式修复使用英文预算。中文本地化只处理已校验评估。`llm.finished` 记录单次往返和预算，`phase.issue` 记录阶段诊断。 [报告证据与本地化](../reports/README.md) · [API 状态字典](../../docs/contracts/api-ui-trace.md)
+
+Report 进入英文收尾或校验已有草稿时记录一次 `run.finalizing`。Chat 在运行终结时先发送已登记证据，最终回复失败时同时保留 Main 的阶段诊断和未完成任务的计划状态。Chat 独立收尾预留与可恢复终态属于 DHUB-004 阶段 B。 [状态与证据契约](../../docs/contracts/api-ui-trace.md)
 
 调整计划或派单时，一起检查 [update_plan.py](../tools/update_plan.py)、[delegation.py](../tools/utils/delegation.py) 和前端 [investigation.js](../static/investigation.js)。修改失败处理时，核对 `run.finished` 与聊天终点事件。 [相关测试](../../tests/README.md)
