@@ -2,7 +2,7 @@
 
 import httpx
 
-from .types import LLMError
+from .types import LIMIT_CODES, LLMError
 
 
 def model_endpoint(configured_url: str, suffix: str, protocol: str) -> httpx.URL:
@@ -25,6 +25,28 @@ _HTTP_REASONS = {
 }
 
 
+def limit_error(data: dict, status: int | None = None) -> LLMError | None:
+    error = data.get("error")
+    if not isinstance(error, dict):
+        return None
+    for field in ("code", "type"):
+        value = error.get(field)
+        if isinstance(value, str) and (code := LIMIT_CODES.get(value)):
+            if code == "context_limit":
+                return LLMError(
+                    "The request exceeded the model context window.", code=code, usage=data.get("usage"),
+                    diagnostics={"gateway_code": value, "http_status": status},
+                )
+    param = error.get("param")
+    if status in (400, 422) and param in ("max_tokens", "max_output_tokens", "max_completion_tokens"):
+        return LLMError(
+            "The gateway rejected the configured output token limit. Set LLM_MAX_TOKENS to a value the model supports.",
+            code="output_limit_rejected", usage=data.get("usage"),
+            diagnostics={"gateway_parameter": param, "http_status": status},
+        )
+    return None
+
+
 def post_json(client: httpx.Client, endpoint: httpx.URL, api_key: str, payload: dict) -> dict:
     headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
     try:
@@ -33,15 +55,26 @@ def post_json(client: httpx.Client, endpoint: httpx.URL, api_key: str, payload: 
         data = response.json()
         if not isinstance(data, dict):
             raise ValueError
+        if error := limit_error(data):
+            raise error
         return data
     except httpx.TimeoutException as exc:
         raise LLMError(f"The model request timed out ({type(exc).__name__}).", code="call_timeout") from None
     except httpx.HTTPStatusError as exc:
         # Gateway bodies can echo the request, so only expose a status and a fixed reason.
         status = exc.response.status_code
+        try:
+            data = exc.response.json()
+        except (ValueError, RecursionError):
+            data = None
+        if isinstance(data, dict) and (error := limit_error(data, status)):
+            raise error from None
         message = f"The model gateway returned HTTP {status}."
         detail = _HTTP_REASONS.get(status)
-        raise LLMError(f"{message} {detail}" if detail else message, code="gateway_http") from None
+        raise LLMError(
+            f"{message} {detail}" if detail else message, code="gateway_http",
+            usage=data.get("usage") if isinstance(data, dict) else None, diagnostics={"http_status": status},
+        ) from None
     except httpx.HTTPError as exc:
         reason = type(exc).__name__
         if isinstance(exc, httpx.ConnectError) and "refused" in str(exc).lower():

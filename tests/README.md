@@ -12,6 +12,8 @@
 | --- | --- | --- |
 | Agent、提示词、规划、网关和报告 | [test_poc.py](test_poc.py) | 共享英文调查、写作 Prompt 的三个加载路径及顺序、查询重试、规范化与终稿的调用隔离、预算、证据、跨语言结构一致性、中文失败回退与旧记录 |
 | 阶段时限、报告收尾与诊断 | [test_run_budget.py](test_run_budget.py) | 配置优先级、可控时钟、三 Agent 动态预算、批调用停止、迟到结果隔离、英文修复、中文失败诊断、证据窗口复用 |
+| 输出额度与 Provider | [test_output_limits.py](test_output_limits.py) | 两协议有效额度、覆盖和空值、错误分类、结束原因、推理用量和敏感字段过滤 |
+| Findings 和证据交接 | [test_findings_handoff.py](test_findings_handoff.py) | 多轮网关请求、证据按需复读、阶段预算、SQLite 和运行 JSON 回放、输入字符对比 |
 | 任务生命周期与传输 | [test_failure_diagnostics.py](test_failure_diagnostics.py) | Chat 关联 ID、Unicode 限额、失败后的证据、单 worker 排队、真实 HTTP 保活与重放、终态保存失败和资源版本 |
 | 动态 Checklist、领域覆盖与引用校验 | [test_checklist.py](test_checklist.py) | 零至多条核查、六种状态、独立 ID、证据与跨度校验、已尝试的空领域、部分覆盖和雷达计数 |
 | Confluence 或 Git 搜索、原文窗口 | [test_search.py](test_search.py) | Manifest、章节定位、英文查询限制、搜索排序、Git 范围、长行和失败原因 |
@@ -33,6 +35,8 @@ git diff --check
 ```
 
 可设置 `DHUB_BROWSER_OUTPUT` 保存桌面验收截图，例如 `.local/dhub-004-desktop`。浏览器断言见 [test_desktop_reliability.py](browser/test_desktop_reliability.py)。按 [DHUB-004 验收矩阵](../docs/ledger/2026-12-08-chat-report-failure-diagnostics.md#8-验收矩阵) 核对运行结果。
+
+DHUB-005 可从根目录先运行 `.\.venv\Scripts\python.exe -m unittest tests.test_output_limits tests.test_findings_handoff tests.test_run_budget -v`，再跑上面的全量 Python、JavaScript 和桌面 Chrome。浏览器验收包含业务任务的真实父子折叠、证据焦点、乱序事件、本地化和 Chat 诊断回放。 [验收标准](../docs/validation/v1-acceptance.md#dhub-005-输出额度证据交接与-trace)
 
 ## 写作质量
 

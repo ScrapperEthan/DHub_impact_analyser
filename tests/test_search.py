@@ -287,10 +287,11 @@ class SearchRuntimeTest(unittest.TestCase):
             evidence_id, = result["evidence_ids"]
             return {"content": json.dumps({"evidence_ids": [evidence_id]})}
 
-        state = {"requirement": "Review the frequency cap", "plan": None}
+        state = {"requirement": "Review the frequency cap", "plan": None, "findings": []}
         with patch.object(runtime, "chat", side_effect=model):
             first = investigator.run(state, "main")
-            follow_up = investigator.run({**state, "domain": [first]}, "main")
+            runtime.record_finding(state, investigator.agent_id, {"question": state["requirement"]}, first)
+            follow_up = investigator.run(state, "main")
         self.assertIn("prior search", follow_up["coverage"])
         evidence = runtime.evidence[first["evidence_ids"][0]]
         self.assertEqual(evidence["page_id"], "DEMO-FD2")

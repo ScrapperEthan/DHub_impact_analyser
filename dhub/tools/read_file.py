@@ -111,5 +111,6 @@ def code_evidence(result: dict) -> dict | None:
     return {
         **fields, "source_type": "code", "excerpt": excerpt,
         "column_offset": result["column_offset"], "end_column_offset": result["end_column_offset"],
-        "line_truncated": result["line_truncated"],
+        "line_truncated": result["line_truncated"], "truncated": result["truncated"],
+        "next_start_line": result["next_start_line"], "next_column_offset": result["next_column_offset"],
     }

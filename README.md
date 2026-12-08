@@ -39,6 +39,8 @@ python -m pip download --only-binary=:all: -r requirements.txt -d wheelhouse
 
 `openai_chat` 用于 Chat Completions，`local_responses` 用于 Responses。保留内网已有可用的地址、模型和凭证注入方式。模型需支持原生工具调用。连接限制、超时、推理参数和错误诊断见 [模型适配器](dhub/llm/README.md)。
 
+调查、Chat、英文评估和中文本地化的单次输出上限均默认 `32768`，继续接受 `DHUB_LLM_MAX_TOKENS` 和 `LLM_MAX_TOKENS` 的显式覆盖。从 Trace 的模型调用详情核对实际发送值。 [配置优先级](dhub/config/README.md#模型设置)
+
 默认从资料准备起计时 600 秒。在线分析为英文评估预留 60 秒，中文报告另预留 40 秒。阶段提前完成即继续，调查到期仍可用已有证据生成评估。 [预算配置](dhub/config/README.md)
 
 ### 导入 Confluence

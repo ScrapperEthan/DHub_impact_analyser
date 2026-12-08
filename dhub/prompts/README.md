@@ -8,15 +8,16 @@
 | --- | --- | --- |
 | Main Chat | [BOE/PROD](boe-prod-context.md) → [规划](main-plan.md) → [共用写作](main-writing-common.md) → [Chat 写作](main-writing-chat.md) → [Chat 交付](main-chat.md) | 英文调查，可按对话语言回复 |
 | 需求标准化 | [BOE/PROD](boe-prod-context.md) → [标准化](main-normalize-requirement.md) | 在线将含中文等非拉丁文字的需求转换为英文。调用无工具，原文供引用与回看 |
-| 英文 Canonical Assessment | [BOE/PROD](boe-prod-context.md) → [规划](main-plan.md) → [共用写作](main-writing-common.md) → [Report 写作](main-writing-report.md) → [英文风格](report-style-en.md) → [评估](main-report.md) | 附 Report Schema，使用英文需求与调查指南，形成具体核查与覆盖草稿 |
+| Main 分析调查 | [BOE/PROD](boe-prod-context.md) → [规划](main-plan.md) → [调查交接](main-investigate.md) | 按英文指南派单、补查，提交 Findings、缺口和待复核证据窗口 |
+| 英文 Canonical Assessment | [BOE/PROD](boe-prod-context.md) → [共用写作](main-writing-common.md) → [Report 写作](main-writing-report.md) → [英文风格](report-style-en.md) → [评估](main-report.md) | 使用独立消息和 Report Schema，按已保存的调查生成核查项与覆盖 |
 | Domain | [业务调查](domain.md) | 用英文术语找 Confluence 原文，返回规则、例外、证据和代码线索 |
 | Code | [代码调查](code.md) | 核对固定提交下的实现、调用、配置和测试 |
 | 英文终稿 | 直接使用已校验评估 | 保留英文 Checklist 与解释 |
 | 中文终稿 | [共用写作](main-writing-common.md) → [Report 写作](main-writing-report.md) → [中文风格](report-style-zh.md) → [字段映射](main-report-localize.md) | 无工具调用，只接收可翻译的说明字段。程序合并结果 |
 
-英文评估阶段接收 `investigation_guidelines` 和资料快照。21 条指南用于规划和补查。Main 在 `checklist_assessment.modules[].checks` 提交独立问题，并在 `coverage` 记录实际覆盖与缺口。终稿按提交语言呈现已校验结果。离线中文样例匹配内置需求，报告说明由样例代码提供。 [动态 Checklist 规格](../../docs/specs/v1/dynamic-checklist.md) · [离线样例](../reports/demo.py)
+Main 调查用 21 条指南规划和补查，输出结构化 Findings、缺口及可选证据窗口。英文评估接收调查指南、快照、最终计划、Findings、证据索引和选读窗口。Main 在 `checklist_assessment.modules[].checks` 提交独立问题，并在 `coverage` 记录实际覆盖与缺口。终稿按提交语言呈现已校验结果。离线中文样例匹配内置需求，报告说明由样例代码提供。 [动态 Checklist 规格](../../docs/specs/v1/dynamic-checklist.md) · [离线样例](../reports/demo.py)
 
-Runtime Budget 随每次模型请求刷新。Main 和调查员根据阶段时间及实际剩余调用优先核对高影响和跨组件问题。英文收尾与格式修复使用已有计划、findings、证据和缺口，在各自截止时间内交付。 [阶段预算](../agents/README.md#预算与结束状态)
+Runtime Budget 随每次模型请求刷新。Main 和调查员根据阶段时间及实际剩余调用优先核对高影响和跨组件问题。英文评估及格式修复使用同一交接数据。长度停止后的精简请求保留 Schema、七领域、关键核查和缺口，缩短说明并省去英文风格示例。 [阶段预算](../agents/README.md#预算与结束状态)
 
 ## 终稿表达规则
 

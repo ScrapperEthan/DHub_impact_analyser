@@ -140,7 +140,11 @@ def _chat_failure(exc: Exception) -> dict:
             "call_timeout": "The model request timed out.", "gateway_http": "The model gateway rejected the request.",
             "gateway_connection": "Unable to connect to the model gateway.",
             "gateway_protocol": "The model gateway returned an invalid response.",
-            "token_limit": "The model response reached its output token limit.",
+            "token_limit": "The model adapter reported a truncated response.",
+            "output_token_limit": "The model response reached its output token limit.",
+            "ambiguous_token_limit": "The model stopped at a length limit. The gateway did not identify the cause.",
+            "context_limit": "The request exceeded the model context window.",
+            "output_limit_rejected": "The gateway rejected the output token limit. Set LLM_MAX_TOKENS to a supported value.",
             "illegal_tool_calls": "The model returned tools during reply generation.",
         }
         code = exc.code if exc.code in reasons else "model_error"

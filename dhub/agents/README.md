@@ -8,26 +8,27 @@ Main 决定查什么、何时补查、如何交付。Domain 和 Code 负责取�
 | [domain.py](domain.py) | 核对文档中的业务规则、例外、版本差异和代码线索 |
 | [code.py](code.py) | 核对指定提交的实现、配置、调用依赖和现有测试 |
 | [planning.py](planning.py) | 校验计划目标、范围、任务 ID、状态和公开备注 |
-| [runtime.py](runtime.py) | 加载提示词、执行模型和工具调用、控制时限，记录 Token、搜索历史、工具错误和证据 |
+| [runtime.py](runtime.py) | 加载提示词、执行模型和工具调用、控制时限，登记证据、共享查询和 Trace |
+| [findings.py](findings.py) | 保留结构化发现和证据定位，挑选与派单相关的已知结论 |
 | [dispatch.py](dispatch.py) | 为 Chat 和 Report 限制排队容量和等待时间，跟踪活跃任务，用单 worker 执行并提供请求日志关联 |
 
 ## 共享调查循环
 
-在线 `_run_online()` 在 `main` 和 `delegate` 两个节点间往返。`main` 读取已有 findings，决定派单、发布计划或结束。`delegate` 执行 `update_plan`、`investigate_domain` 或 `investigate_code`，再把结果放回 Main 的消息。LangGraph 的 `MainTurn` 保存消息、修复状态和输出。当前计划与两侧 findings 由同次调查的 `State` 保存。
+在线 `_run_online()` 在 `main` 和 `delegate` 两个节点间往返。`main` 读取已有 Findings，决定派单、发布计划或结束。`delegate` 执行计划、派单或共享查询工具，把结果放回 Main 的消息。LangGraph 的 `MainTurn` 保存本轮模型消息和输出，同次调查的 `State` 保存最新计划和带稳定 `finding_id` 的结构化 Findings。
 
 简单请求可以直接答复或做一次隐式调查。发布计划后，派单必须带对应 Investigator 的 `task_id`，读取原文时登记的证据会挂回该任务。Main 可根据新证据修订计划。结束时仍开放的任务标为 `blocked`，公开原因进入缺口说明。 [计划、派单与事件契约](../../docs/contracts/api-ui-trace.md#调查计划事件)
 
-英文规划、派单、检索与 findings 适用于 Report 和 Chat。报告保留原始需求用于元数据与引用校验，调查使用英文标准化结果。Chat 继续按对话语言组织回复（明确指定语言优先，无法判断时默认英文）。Main 的 Chat、英文评估及中文本地化加载共用写作规则和各自模式规则；英文收尾和格式修复复用评估 Prompt，不新增润色模型调用。中文本地化只改善冻结评估的获准字段，不补写分析。中文问题交给调查员时，由 Main 提供可独立理解的英文任务。Main 加载 BOE/PROD 背景，用实际证据核对配置、审批、Promotion、模拟和生产执行范围。 [提示词加载顺序](../prompts/README.md#v1-加载顺序)
+英文规划、派单、检索与 Findings 适用于 Report 和 Chat。分析用英文标准化结果调查，原始需求用于报告元数据与引用校验。每次调查员派单创建独立消息，优先收到同任务或问题相关的 Findings 及定位。派单返回新结论和证据索引。三个角色可用 `list_findings`、`list_evidence` 和 `read_evidence` 找到此前工作。原文保存在 Runtime 的单次运行证据表中。 [共享工具](../tools/README.md) · [提示词加载顺序](../prompts/README.md#v1-加载顺序)
 
-影响分析将 21 条英文调查指南作为规划输入。Main 按实际发现提交具体 Checklist 和 Domain 覆盖，证据校验在终稿本地化前完成。 [动态 Checklist 规格](../../docs/specs/v1/dynamic-checklist.md)
+分析只在英文评估请求中加载完整 Report Schema 和报告写作规范。调查使用 21 条英文指南，交付精简发现、缺口和需要复读的证据窗口，计划工具保存任务状态。英文评估用新消息生成具体 Checklist 和 Domain 覆盖，随后校验并冻结。中文阶段只处理冻结评估的获准说明字段。Chat 用同一调查循环按对话语言交付回复。 [动态 Checklist 规格](../../docs/specs/v1/dynamic-checklist.md)
 
 ## 预算与结束状态
 
-一次请求最多执行 50 次实际资料工具调用。在线 Main 的调查派单与计划更新分别计数，各最多 50 次尝试。在线 Investigator 每次派单最多尝试 8 次资料工具。`RunBudget` 从快照准备开始以 monotonic clock 计时，默认总时限 600 秒。在线分析为英文评估预留 60 秒，中文请求再预留 40 秒。Chat 和离线 Demo 使用总时限。 [配置](../config/README.md)
+一次请求最多执行 50 次实际资料工具调用。在线 Main 的调查派单与计划更新分别计数，各最多 50 次尝试。在线 Investigator 每次派单最多尝试 8 次资料工具。共享查询另计，每次派单最多 4 次、同次运行最多 24 次，含英文评估前的证据复读。`RunBudget` 从快照准备起计时，默认总时限 600 秒。在线分析为英文评估预留 60 秒，中文请求再预留 40 秒。Chat 和离线 Demo 使用总时限。 [配置](../config/README.md)
 
 `AgentRuntime.chat()` 在当前发送的 system 消息副本附上阶段、总剩余时间和实际剩余计数。准备、标准化、Main 和 Investigator 共享调查截止时间。临近截止时停止新派单、资料工具和模型计划更新。工作线程只执行外部调用，Runtime 在调用线程接收及时返回的结果并登记证据和 Trace。适配器可继续执行已超时的操作，迟到结果会被丢弃。
 
-Main 保留提前返回的有效评估。调查到期时闭合开放任务，将现有计划、findings、证据和缺口交给同一 Main 的无工具英文收尾调用，格式修复使用英文预算。中文本地化只处理已校验评估。`llm.finished` 记录单次往返和预算，`phase.issue` 记录阶段诊断。 [报告证据与本地化](../reports/README.md) · [API 状态字典](../../docs/contracts/api-ui-trace.md)
+调查到期时闭合开放任务，将已取得的计划、Findings、证据索引和缺口交给英文评估。Main 在无工具生成前按需读取最多六个指定证据窗口。英文阶段内可做一次格式修复，遇到输出长度停止且余量充足时可做一次精简重试。中文阶段保留预留时间和已校验的英文评估。`llm.finished` 记录单次往返、输出上限和可用 Token，`phase.issue` 记录阶段诊断。 [报告证据与本地化](../reports/README.md) · [API 状态字典](../../docs/contracts/api-ui-trace.md)
 
 Report 进入英文收尾或校验已有草稿时记录一次 `run.finalizing`。Chat 在运行终结时先发送已登记证据，最终回复失败时同时保留 Main 的阶段诊断和未完成任务的计划状态。Chat 独立收尾预留与可恢复终态属于 DHUB-004 阶段 B。 [状态与证据契约](../../docs/contracts/api-ui-trace.md)
 

@@ -15,7 +15,7 @@
 | 影响分析 | `POST /api/runs` → `analyzer.analyze()` → `Main.analyze()` | 应用保留原始需求和提交语言，从准备快照起计时。Main 用英文调查指南组织动态核查，在预留时间内完成英文评估及所选语言的说明。SQLite 保存各阶段状态、可用报告、证据和 Trace |
 | Agent Chat | `POST /api/chat/stream` → `analyzer.answer_chat()` → `Main.reply()` | Main 接收当前问题和近期对话，按需派发英文调查任务。流按请求 ID 交付进度、证据和终态。浏览器从提交开始保存问题、答复和受限的调查摘要 |
 
-在线模式共用 Main 的 `main → delegate → main` 循环。Main 按问题选择 Domain、Code 和补查顺序，复杂调查可以发布并修订计划。Domain 查 Confluence，Code 查固定 Git 提交和匹配的 CodeGraph。两者把 findings 和新读到的证据交回 Main。离线模式使用合成资料和固定脚本，仍经由同一套资料工具和报告校验。 [Agent 职责](agents/README.md) · [V1 报告语言](../docs/specs/v1/language.md)
+在线模式共用 Main 的 `main → delegate → main` 循环。Main 按问题选择 Domain、Code 和补查顺序，复杂调查可以发布并修订计划。Domain 查 Confluence，Code 查固定 Git 提交和匹配的 CodeGraph。交接包含结构化 Findings 和证据定位，三个 Agent 都可以按 ID 读取已保存的窗口。调查关闭后，Main 用独立请求生成并校验英文评估。离线模式使用合成资料和固定脚本，仍经由同一套资料工具和报告校验。 [Agent 职责](agents/README.md) · [V1 报告语言](../docs/specs/v1/language.md)
 
 ## 按改动找模块
 

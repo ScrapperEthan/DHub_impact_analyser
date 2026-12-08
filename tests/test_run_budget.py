@@ -1,6 +1,7 @@
 import json
 import time
 import unittest
+from dataclasses import replace
 from functools import wraps
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -57,10 +58,10 @@ class RunBudgetTest(unittest.TestCase):
         cls.sources = Sources()
         cls.snapshot = cls.sources.snapshot()
 
-    def run_with_clock(self, handler, *, locale="en", prepare_seconds=0, on_event=None):
+    def run_with_clock(self, handler, *, locale="en", prepare_seconds=0, on_event=None, llm=ONLINE):
         clock = Clock()
         calls, events, snapshots = [], [], []
-        settings = Settings(run_timeout=120, report_reserved_seconds=20, localization_reserved_seconds=15, llm=ONLINE)
+        settings = Settings(run_timeout=120, report_reserved_seconds=20, localization_reserved_seconds=15, llm=llm)
 
         def prepare(settings, deadline):
             self.assertAlmostEqual(deadline - clock.start, 85 if locale == "zh-CN" else 100)
@@ -123,7 +124,7 @@ class RunBudgetTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "must total less than DHUB_RUN_TIMEOUT"):
             short.report_reserves("zh-CN")
 
-    def test_fast_bilingual_assessment_uses_no_extra_writer(self):
+    def test_fast_bilingual_assessment_separates_investigation_and_report(self):
         def model(phase, clock, messages, tools):
             if phase == "normalization":
                 clock.elapsed += 7
@@ -133,12 +134,23 @@ class RunBudgetTest(unittest.TestCase):
                 self.assertIsNone(tools)
                 return text_result(translations(json.loads(messages[1]["content"])["explanations"]))
             clock.elapsed += 3
+            if phase == "investigation":
+                self.assertIn("# Impact investigation handoff", messages[0]["content"])
+                self.assertNotIn("Report JSON Schema", messages[0]["content"])
+                self.assertNotIn("canonical English report", messages[0]["content"])
+                return text_result({"open_questions": []}, {"prompt_tokens": 10, "completion_tokens": 5})
+            self.assertEqual(phase, "report")
+            self.assertEqual(len(messages), 2)
+            self.assertIsNone(tools)
+            self.assertIn("Report JSON Schema", messages[0]["content"])
             return text_result(REPORT, {"prompt_tokens": 10, "completion_tokens": 5})
 
         (en_status, english, _), en_calls, _, _ = self.run_with_clock(model, prepare_seconds=13)
         (zh_status, chinese, _), zh_calls, trace, _ = self.run_with_clock(model, prepare_seconds=13, locale="zh-CN")
-        self.assertEqual([call[:2] for call in en_calls], [("investigation", 13)])
-        self.assertEqual([call[:2] for call in zh_calls], [("normalization", 13), ("investigation", 20), ("localization", 23)])
+        self.assertEqual([call[:2] for call in en_calls], [("investigation", 13), ("report", 16)])
+        self.assertEqual([call[:2] for call in zh_calls], [
+            ("normalization", 13), ("investigation", 20), ("report", 23), ("localization", 26),
+        ])
         self.assertIn("Remaining phase time: 72.000s", zh_calls[0][3])
         self.assertIn("Remaining phase time: 65.000s", zh_calls[1][3])
         self.assertIn("Reserved Chinese localization time: 0s", en_calls[0][3])
@@ -163,9 +175,10 @@ class RunBudgetTest(unittest.TestCase):
             if phase == "report":
                 data = json.loads(messages[1]["content"])
                 self.assertIsNone(tools)
-                self.assertEqual([row["evidence_id"] for row in data["evidence"]], ["E1", "E2"])
-                self.assertEqual(data["domain_findings"], [{"evidence_ids": ["E1"]}])
-                self.assertEqual(data["code_findings"], [{"evidence_ids": ["E2"]}])
+                self.assertEqual([row["evidence_id"] for row in data["evidence_index"]], ["E1", "E2"])
+                self.assertEqual([(row["finding_id"], row["evidence_ids"]) for row in data["domain_findings"]], [("F1", ["E1"])])
+                self.assertEqual([(row["finding_id"], row["evidence_ids"]) for row in data["code_findings"]], [("F2", ["E2"])])
+                self.assertTrue(all("excerpt" not in row for row in data["evidence_index"]))
                 self.assertTrue(all(task["status"] == "blocked" for task in data["plan"]["tasks"]))
                 self.assertIn(INVESTIGATION_CUTOFF, data["limitations"])
                 return text_result({"report": {
@@ -224,7 +237,7 @@ class RunBudgetTest(unittest.TestCase):
             if "\nPhase: report\n" in prompt:
                 self.assertIsNone(tools)
                 data = json.loads(messages[1]["content"])
-                self.assertEqual([entry["path"] for entry in data["evidence"]], ["decision/frequency.py"])
+                self.assertEqual([entry["path"] for entry in data["evidence_index"]], ["decision/frequency.py"])
                 self.assertEqual(data["code_findings"][0]["tool_errors"][0]["error"], "phase_timeout")
                 return text_result(REPORT)
             if "# Code investigation" in prompt:
@@ -289,8 +302,102 @@ class RunBudgetTest(unittest.TestCase):
                          ("partial", "evidence_only", "not_applicable"))
         self.assertEqual([entry["evidence_id"] for entry in report["evidence"]], ["E1"])
         self.assertNotIn("canonical_assessment", report)
-        self.assertEqual([call[0] for call in calls].count("report"), 1)
+        self.assertEqual([call[0] for call in calls].count("report"), 2)
+        self.assertEqual(report["investigation_findings"][0]["evidence_ids"], ["E1"])
         self.assertNotIn("localization", [call[0] for call in calls])
+
+    def test_report_length_stop_after_schema_repair_uses_one_compact_retry(self):
+        def model(phase, clock, messages, tools):
+            prompt = messages[0]["content"]
+            if phase == "normalization":
+                clock.elapsed += 10
+                return text_result({"normalized_requirement": REQUIREMENT})
+            if phase == "localization":
+                self.assertIsNone(tools)
+                return text_result(translations(json.loads(messages[1]["content"])["explanations"]))
+            self.assertEqual(phase, "report")
+            self.assertIsNone(tools)
+            if "Compact assessment after a length stop" in prompt:
+                self.assertIn("seven-domain coverage", prompt)
+                self.assertIn("conflicts, Not checked scopes, and unresolved gaps", prompt)
+                self.assertNotIn("partial invalid text", str(messages))
+                clock.elapsed += 8
+                return text_result(REPORT)
+            if "Correct the previous invalid report" in prompt:
+                clock.elapsed += 6
+                return ChatResult({"role": "assistant", "content": "partial invalid text"},
+                                  {"completion_tokens": 6000}, truncated=True, finish_reason="length")
+            clock.elapsed += 3
+            return text_result({"report": {"summary": "Missing the requirement summary"}})
+
+        (_, report, _), calls, events, _ = self.run_with_clock(
+            model, locale="zh-CN", prepare_seconds=70, llm=replace(ONLINE, max_tokens=6000),
+        )
+        self.assertEqual([row[0] for row in calls], ["normalization", "report", "report", "report", "localization"])
+        report_calls = [row for row in calls if row[0] == "report"]
+        self.assertLess(len(report_calls[-1][4][0]["content"]), len(report_calls[0][4][0]["content"]))
+        self.assertTrue(all(row[1] + row[2] <= 105 for row in report_calls))
+        self.assertEqual((calls[-1][1], report["localization_status"]), (97, "complete"))
+        report_events = [event for event in events if event["type"] == "llm.finished" and event["phase"] == "report"]
+        self.assertEqual([event["input_summary"]["operation"] for event in report_events],
+                         ["finalize assessment", "schema repair", "compact assessment"])
+        self.assertEqual([event["elapsed_ms"] for event in report_events], [3000, 6000, 8000])
+        self.assertEqual(report_events[1]["error_code"], "output_token_limit")
+        self.assertNotIn("partial invalid text", json.dumps([events, report]))
+
+    def test_investigation_and_report_length_stops_preserve_plan_findings_and_evidence(self):
+        for low_time in (False, True):
+            with self.subTest(low_time=low_time):
+                task = {"id": "T1", "agent": "domain", "question": "Find the current cap", "status": "in_progress"}
+                plan = {"goal": "Find the cap", "reason": "Check the current rule.", "tasks": [task]}
+
+                def model(phase, clock, messages, tools):
+                    prompt = messages[0]["content"]
+                    if phase == "normalization":
+                        return text_result({"normalized_requirement": REQUIREMENT})
+                    if phase == "report" or (phase == "investigation" and messages[-1]["role"] == "tool"
+                                              and "# Impact investigation handoff" in prompt):
+                        if phase == "report" and low_time:
+                            clock.elapsed = 101
+                        return ChatResult({"role": "assistant", "content": "partial model text"},
+                                          {"output_tokens": 6000}, truncated=True, incomplete_reason="max_output_tokens")
+                    if "# Domain knowledge investigation" in prompt:
+                        if messages[-1]["role"] != "tool":
+                            if low_time:
+                                clock.elapsed = 40
+                            return use_tools(request_tool("source", "read_document", page_id="DEMO-FD2", version=1))
+                        if low_time:
+                            clock.elapsed = 68
+                        return text_result({"rules": [{"conclusion": "A cap applies to eligible campaigns.", "evidence_ids": ["E1"]}]})
+                    return use_tools(request_tool("plan", "update_plan", **plan), request_tool(
+                        "delegate", "investigate_domain", task_id="T1", question=task["question"],
+                    ))
+
+                (status, report, _), calls, events, _ = self.run_with_clock(
+                    model, locale="zh-CN", llm=replace(ONLINE, max_tokens=6000),
+                )
+                self.assertEqual((status, report["report_status"], report["localization_status"]),
+                                 ("partial", "evidence_only", "not_applicable"))
+                self.assertEqual(report["report_issue"]["error_code"], "output_token_limit")
+                self.assertEqual(report["investigation_plan"]["tasks"][0]["status"], "blocked")
+                finding, = report["investigation_findings"]
+                self.assertEqual((finding["finding_id"], finding["task_id"], finding["evidence_ids"]), ("F1", "T1", ["E1"]))
+                self.assertTrue(report["evidence"][0]["excerpt"])
+                self.assertEqual([row[0] for row in calls].count("report"), 1 if low_time else 2)
+                self.assertNotIn("localization", [row[0] for row in calls])
+                self.assertTrue(any(event.get("phase") == "investigation" and event.get("error_code") == "output_token_limit"
+                                    for event in events))
+                self.assertNotIn("partial model text", json.dumps([events, report]))
+
+    def test_report_context_error_is_not_retried_as_an_output_failure(self):
+        def model(phase, _clock, _messages, _tools):
+            if phase == "investigation":
+                return text_result({"open_questions": []})
+            raise LLMError("The request exceeded the model context window.", code="context_limit")
+
+        (_, report, _), calls, _, _ = self.run_with_clock(model)
+        self.assertEqual([row[0] for row in calls], ["investigation", "report"])
+        self.assertEqual(report["report_issue"]["error_code"], "context_limit")
 
     def test_localization_errors_keep_the_english_assessment(self):
         for code in ("call_timeout", "invalid_json", "localization_paths", "localization_literals", "localization_language",
@@ -300,6 +407,8 @@ class RunBudgetTest(unittest.TestCase):
                     if phase == "normalization":
                         return text_result({"normalized_requirement": REQUIREMENT})
                     if phase == "investigation":
+                        return text_result({"open_questions": []})
+                    if phase == "report":
                         return text_result(REPORT)
                     self.assertIsNone(tools)
                     fields = json.loads(messages[1]["content"])["explanations"]
@@ -365,7 +474,7 @@ class RunBudgetTest(unittest.TestCase):
                 **document, "section": None, "section_id": first["section_id"], "version": 1,
             })
             later = runtime.call_tool("domain", span, doc_tools, "read_document", {**document, "offset": first["next_offset"]})
-            self.assertEqual([entry["evidence_id"] for entry in runtime.evidence_since(before)], ["E1", "E2"])
+            self.assertEqual(runtime.evidence_ids_since(before), ["E1", "E2"])
         self.assertEqual((runtime.task_evidence("T1"), runtime.task_evidence("T2")), (["E1"], ["E1", "E2"]))
         self.assertEqual((again["evidence_ids"], later["evidence_ids"], runtime.evidence["E1"]["task_id"]), (["E1"], ["E2"], "T1"))
         self.assertIn("continuation offsets", again["hint"])

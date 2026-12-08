@@ -18,7 +18,7 @@ llm:
   base_url: null
   model: null
   timeout: 60
-  max_tokens: null
+  max_tokens: null          # Unset uses the 32768 per-request output limit from LLMConfig
   reasoning_effort: null
   allow_nonloopback: false
   # Supply credentials through DHUB_LLM_API_KEY or LLM_API_KEY.

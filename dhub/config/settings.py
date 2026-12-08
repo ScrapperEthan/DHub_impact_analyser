@@ -8,7 +8,7 @@ from pathlib import Path
 import yaml
 from dotenv import load_dotenv
 
-from .model import LLMConfig
+from .model import DEFAULT_OUTPUT_TOKEN_LIMIT, LLMConfig
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG = Path(__file__).with_name("settings.yaml")
@@ -144,8 +144,23 @@ class Settings:
             queue_max_pending = int(setting("DHUB_QUEUE_MAX_PENDING", "queue_max_pending", str(DEFAULT_QUEUE_MAX_PENDING)))
         except ValueError:
             raise ValueError("DHUB_QUEUE_MAX_PENDING must be a positive integer") from None
-        token_limit = llm_value("MAX_TOKENS")
-        max_tokens = int(token_limit) if token_limit else None
+        max_tokens = DEFAULT_OUTPUT_TOKEN_LIMIT
+        for name, value in (
+            ("DHUB_LLM_MAX_TOKENS", env.get("DHUB_LLM_MAX_TOKENS")),
+            ("LLM_MAX_TOKENS", env.get("LLM_MAX_TOKENS")),
+            ("llm.max_tokens", llm_config.get("max_tokens")),
+        ):
+            value = _text(value)
+            if not value:
+                continue
+            try:
+                max_tokens = int(value)
+                if max_tokens < 1:
+                    raise ValueError
+            except ValueError:
+                raise ValueError(f"{name} must be a positive integer") from None
+            break
+
         def seconds(name: str, value: str) -> float:
             try:
                 return float(value)

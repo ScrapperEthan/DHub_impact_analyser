@@ -4,14 +4,14 @@
 
 ## 从草稿到可回放报告
 
-1. [impact.py](impact.py) 的 `Report` 定义当前支持度、影响、回归场景和 Checklist 草稿。Main 校验模型输出，格式或语言不合要求时允许一次修复。
+1. [impact.py](impact.py) 的 `Report` 定义当前支持度、影响、回归场景和 Checklist 草稿。Main 在调查结束后用独立消息生成英文评估。输入含 Findings、证据索引和选读窗口。格式或语言错误可修复一次，输出长度停止可在英文阶段余量充足时精简重试一次。
 2. `ground_report()` 用本次运行的证据表过滤无效引用，移除找不到的关联，并降低缺证结论的确定性。[checklist.py](checklist.py) 保留具体核查，补齐七个 Domain 的调查覆盖。后端按实际条目和有效依据计算状态、计数、四类雷达及待签字状态。
 3. [localization.py](localization.py) 的 `render_assessment()` 复制已校验结果。英文直接呈现。中文只替换允许字段里的摘要、结论、条件、建议和其他说明。字段路径必须完整匹配，说明中的受保护字面值须保留。
 4. `RunStore` 把英文评估、终稿及证据存入同一条运行。中文生成失败时，报告提供已校验的英文内容并标记 `localization_status: failed`。本地化校验给出错误类型、缺失字段路径或受影响字段，非法多余路径记录数量。 [运行存储](../store/README.md)
 
 [Main](../agents/main.py) 发起在线中文说明的无工具调用。[demo.py](demo.py) 生成离线 Frequency Cap 评估及对应中文说明，[locale.py](locale.py) 管理支持的语言和系统缺口文案。英文 Checklist、原始需求引文和来源定位可用于两版对照。 [语言与字段规则](../../docs/specs/v1/language.md)
 
-`report_status: completed` 表示已校验的正式评估，可有零条影响项。`evidence_only` 表示已保留证据和调查缺口，`failed` 表示缺少正式评估和可用证据。后两者使用 `render_unassessed()` 和固定降级文案，省略 `canonical_assessment`，并可带 `report_issue`。 [状态契约](../../docs/contracts/api-ui-trace.md#影响报告约定)
+`report_status: completed` 表示已校验的正式评估，可有零条影响项。`evidence_only` 表示评估未完成且已有证据可回看，`failed` 表示缺少正式评估和可用证据。后两者使用 `render_unassessed()` 和降级文案，并可带 `report_issue`。在线调查可在外层保存 `investigation_findings`、`investigation_plan`。证据、精简交接和失败原因可随运行 JSON 读取。 [状态契约](../../docs/contracts/api-ui-trace.md#影响报告约定)
 
 ## 动态 Checklist 与覆盖
 

@@ -16,7 +16,7 @@ from unittest.mock import patch
 import httpx
 from fastapi.testclient import TestClient
 
-from dhub.agents.runtime import TOOL_LIMIT, RunBudget
+from dhub.agents.runtime import SHARED_LOOKUP_TOOLS, TOOL_LIMIT, RunBudget
 from dhub.analyzer import DEMO_REQUIREMENT, analyze
 from dhub.app import create_app
 from dhub.config import LLMConfig, Settings
@@ -29,7 +29,8 @@ from dhub.store import RunStore
 
 
 PROMPT_DIR = Path(__file__).resolve().parent.parent / "dhub" / "prompts"
-MAIN_TOOLS = {"investigate_code", "investigate_domain", "update_plan"}
+MAIN_TOOLS = {"investigate_code", "investigate_domain", "update_plan"} | SHARED_LOOKUP_TOOLS
+HANDOFF = {"open_questions": []}
 ANALYSIS_TASKS = [
     ("investigate_code", "Confirm the exemption branch in the shared Frequency Cap function."),
     ("investigate_domain", "Verify the exemption rule and channels for P5 Step 18."),
@@ -45,6 +46,7 @@ class ChatGateway(HTTPServer):
         self.errors = []
         self.evidence_ids = {}
         self.assessment_inputs = []
+        self.investigation_inputs = []
 
     def complete(self, path, authorization, payload):
         assert path == "/v1/chat/completions"
@@ -70,19 +72,25 @@ class ChatGateway(HTTPServer):
         if "# Impact assessment — canonical English report" in prompt:
             self.assert_system_prompt(messages, "main-report.md")
             assert user_data["snapshot"]["knowledge"]["status"] == "available"
-            if len(messages) == 2 and "\nPhase: investigation\n" in prompt:
+            assert "\nPhase: report\n" in prompt and len(messages) == 2
+            return self.analyze(messages, tools)
+        if "# Impact investigation handoff" in prompt:
+            self.assert_system_prompt(messages, "main-investigate.md")
+            assert "\nPhase: investigation\n" in prompt and "Report JSON Schema" not in prompt
+            assert "# Impact assessment — canonical English report" not in prompt
+            if len(messages) == 2:
                 assert "Remaining global source tool calls: 50" in prompt
-                self.assessment_inputs.append(user_data)
+                self.investigation_inputs.append(user_data)
             return self.analyze(messages, tools)
         if tools:
             assert payload["tool_choice"] == "auto"
             if "read_document" in tools:
                 self.assert_system_prompt(messages, "domain.md")
-                assert set(tools) == {"search_documents", "list_documents", "read_document", "get_document_metadata"}
+                assert set(tools) == {"search_documents", "list_documents", "read_document", "get_document_metadata"} | SHARED_LOOKUP_TOOLS
                 name = "read_document"
                 arguments = (
                     {"page_id": "DEMO-SETTINGS", "version": "1", "section": "Frequency Cap"}
-                    if user_data["domain_findings"] else
+                    if user_data["task"]["question"] == ANALYSIS_TASKS[3][1] else
                     {"page_id": "DEMO-FD2", "version": "1", "section": "Phase 5 / Step 18"}
                 )
             else:
@@ -90,15 +98,17 @@ class ChatGateway(HTTPServer):
                 assert set(tools) == {
                     "get_repository_metadata", "search_code", "list_files", "read_file",
                     "codegraph_explore", "codegraph_read_result",
-                }
+                } | SHARED_LOOKUP_TOOLS
                 name = "read_file"
-                file_path = "decision/inbound.py" if user_data["code_findings"] else "decision/frequency.py"
+                file_path = "decision/inbound.py" if user_data["task"]["question"] == ANALYSIS_TASKS[2][1] else "decision/frequency.py"
                 arguments = {"repo_id": "fixture-decision", "path": file_path}
             prior_ids = {item for finding in user_data["domain_findings"] + user_data["code_findings"]
                          for item in finding["evidence_ids"]}
-            assert prior_ids == set(self.evidence_ids.values()) - {
+            assert prior_ids <= set(self.evidence_ids.values()) - {
                 self.evidence_ids.get(arguments.get("page_id") or arguments.get("path")),
             }
+            assert {row["evidence_id"] for row in user_data["evidence_index"]} == prior_ids
+            assert all("excerpt" not in row for row in user_data["evidence_index"])
             assert user_data["task"]["question"]
             assert arguments.keys() <= tools[name]["parameters"]["properties"].keys()
             call_id = f"call-{name}"
@@ -132,12 +142,13 @@ class ChatGateway(HTTPServer):
         prompt = messages[0]["content"]
         finalizing = "\nPhase: report\n" in prompt
         if finalizing:
-            assert not tools and "generated checklist questions in English" in prompt
+            assert not tools and "checklist questions" in prompt
             data = json.loads(messages[1]["content"])
-            available_ids = [row["evidence_id"] for row in data["evidence"]]
+            assert not data["reviewed_evidence"] and all("excerpt" not in row for row in data["evidence_index"])
+            available_ids = [row["evidence_id"] for row in data["evidence_index"]]
             first_span = data["investigation_span_ids"][0]
         else:
-            available_ids = [row["evidence_id"] for result in results for row in result["evidence"]]
+            available_ids = [row["evidence_id"] for result in results for row in result["evidence_index"]]
         assert available_ids == list(self.evidence_ids.values())
         if not finalizing and len(results) < len(ANALYSIS_TASKS):
             assert set(tools) == MAIN_TOOLS
@@ -150,6 +161,10 @@ class ChatGateway(HTTPServer):
                 }],
             }
         if not finalizing:
+            self.calls.append("handoff")
+            return self._json_message(HANDOFF)
+        if "Correct the previous invalid report" not in prompt:
+            self.assessment_inputs.append(data)
             self.calls.append("report:invalid")
             return self._json_message({"report": {
                 "requirement_summary": "Frequency Cap change", "summary": "Investigation summary",
@@ -233,9 +248,10 @@ class ChatGateway(HTTPServer):
         files = ("common.md", "glossary.md")
         if name == "main-chat.md":
             files += ("boe-prod-context.md", "main-plan.md", "main-writing-common.md", "main-writing-chat.md")
+        elif name == "main-investigate.md":
+            files += ("boe-prod-context.md", "main-plan.md")
         elif name == "main-report.md":
-            files += ("boe-prod-context.md", "main-plan.md", "main-writing-common.md",
-                      "main-writing-report.md", "report-style-en.md")
+            files += ("boe-prod-context.md", "main-writing-common.md", "main-writing-report.md", "report-style-en.md")
         elif name == "main-normalize-requirement.md":
             files += ("boe-prod-context.md",)
         elif name == "main-report-localize.md":
@@ -247,7 +263,7 @@ class ChatGateway(HTTPServer):
         actual, budget_marker, budget = messages[0]["content"].partition("\n\n[Runtime Budget")
         assert budget_marker and "Remaining phase time" in budget and "[Runtime Budget" not in budget
         if name == "main-report.md":
-            actual = actual.partition("\n\nFinalization:")[0]
+            actual = actual.partition("\n\nCorrect the previous invalid report:")[0]
             prompt, separator, schema = actual.partition("\n\nReport JSON Schema:\n")
             assert prompt == expected and separator
             parsed = json.loads(schema)
@@ -318,16 +334,16 @@ class ConversationGateway(ChatGateway):
         else:
             assert last["role"] == "tool"
             result = json.loads(last["content"])
-            source, = result["evidence"]
+            source, = result["evidence_index"]
+            assert "excerpt" not in source
             if last["tool_call_id"] == "investigate_domain":
-                assert source["page_id"] == "DEMO-FD2"
-                assert "both Inbound and Outbound" in source["excerpt"]
+                assert source["page_id"] == "DEMO-FD2" and source["version"] == "1"
                 name = "investigate_code"
                 question = "Verify the code branch for the Outbound Mandatory Campaign exemption."
             else:
                 assert last["tool_call_id"] == "investigate_code"
                 assert source["path"] == "decision/frequency.py"
-                assert "allow_mandate_campaign_override" in source["excerpt"]
+                assert source["commit_sha"] and source["start_line"] == 1
                 self.calls.append("chat:grounded")
                 return {"role": "assistant", "content": "演示规则见 DEMO-FD2 的 P5 Step 18，实现见 decision/frequency.py。"}
 
@@ -511,12 +527,16 @@ class ModelFailureTest(unittest.TestCase):
     def test_token_usage_is_summed_across_model_calls(self):
         usage = {"prompt_tokens": 10, "completion_tokens": 4, "total_tokens": 14}
         response = {"report": {"requirement_summary": "r", "summary": "s"}}
-        model = SimpleNamespace(chat=lambda *_args, **_kwargs: ChatResult(ChatGateway._json_message(response), usage))
+        def chat(messages, *_args, **_kwargs):
+            result = HANDOFF if "\nPhase: investigation\n" in messages[0]["content"] else response
+            return ChatResult(ChatGateway._json_message(result), usage)
+
+        model = SimpleNamespace(chat=chat)
         with patch("dhub.agents.runtime.create_client", return_value=model), \
                 self.assertLogs("dhub.analyzer", level="INFO") as logs:
             status, _, _ = analyze(Settings(llm=LLMConfig(provider="openai_chat")), "r", lambda _: None, lambda _: None)
         self.assertEqual(status, "succeeded")
-        self.assertIn("tokens input=10, output=4, total=14", logs.output[-1])
+        self.assertIn("tokens input=20, output=8, total=28", logs.output[-1])
 
     def test_chinese_localization_has_no_tools_and_cannot_change_status(self):
         def chat(messages, tools, *, timeout):
@@ -533,16 +553,20 @@ class ModelFailureTest(unittest.TestCase):
                            {"role": "assistant", "tool_calls": [tool_request(
                                "read_document", {"page_id": "DEMO-FD2", "version": "1"},
                            )]})
+            elif "\nPhase: report\n" in prompt:
+                data = json.loads(messages[1]["content"])
+                self.assertEqual(data["evidence_index"][0]["evidence_id"], "E1")
+                message = ChatGateway._json_message({"report": {
+                    "requirement_summary": "Change the Frequency Cap rule", "summary": "The current rule requires a change.",
+                    "current_support": {"status": "change_required", "evidence_ids": ["E1"]},
+                }})
             elif not outputs:
                 message = {"role": "assistant", "tool_calls": [tool_request(
                     "investigate_domain", {"question": "Check the current Frequency Cap rule"},
                 )]}
             else:
-                self.assertEqual(outputs[-1]["evidence"][0]["evidence_id"], "E1")
-                message = ChatGateway._json_message({"report": {
-                    "requirement_summary": "Change the Frequency Cap rule", "summary": "The current rule requires a change.",
-                    "current_support": {"status": "change_required", "evidence_ids": ["E1"]},
-                }})
+                self.assertEqual(outputs[-1]["evidence_index"][0]["evidence_id"], "E1")
+                message = ChatGateway._json_message(HANDOFF)
             return ChatResult(message, {})
 
         events = []
@@ -605,6 +629,12 @@ class AdaptivePlanningTest(unittest.TestCase):
         def chat(messages, tools, *, timeout):
             prompt = messages[0]["content"]
             results = [json.loads(msg["content"]) for msg in messages if msg["role"] == "tool"]
+            if "\nPhase: report\n" in prompt:
+                self.assertIsNone(tools)
+                self.assertFalse(results)
+                return ChatResult(ChatGateway._json_message({"report": {
+                    "requirement_summary": "Frequency Cap change", "summary": "Investigation results",
+                }}), {})
             if "# Domain knowledge investigation" in prompt:
                 self.assertIsNone(json.loads(messages[1]["content"])["plan"])
                 if not results:
@@ -616,7 +646,8 @@ class AdaptivePlanningTest(unittest.TestCase):
                 handoff = json.loads(messages[1]["content"])
                 self.assertEqual(handoff["plan"]["version"], 1)
                 self.assertEqual(handoff["task"]["task_id"], "T2")
-                self.assertEqual(handoff["domain_findings"], [{"evidence_ids": ["E1"]}])
+                prior, = handoff["domain_findings"]
+                self.assertEqual((prior["finding_id"], prior["evidence_ids"]), ("F1", ["E1"]))
                 if not results:
                     return ChatResult(request_tool("read_file", {
                         "repo_id": "fixture-decision", "path": "decision/frequency.py",
@@ -651,7 +682,7 @@ class AdaptivePlanningTest(unittest.TestCase):
                 ])
                 delegation = results[-1]
                 self.assertEqual(delegation["findings"]["evidence_ids"], ["E2"])
-                self.assertEqual(delegation["evidence"][0]["task_id"], "T2")
+                self.assertEqual(delegation["evidence_index"][0]["task_id"], "T2")
                 self.assertEqual(delegation["plan"]["version"], 2)
                 self.assertEqual(delegation["plan"]["tasks"][1]["status"], "in_progress")
                 self.assertEqual(delegation["plan"]["tasks"][1]["evidence_ids"], ["E2"])
@@ -667,8 +698,8 @@ class AdaptivePlanningTest(unittest.TestCase):
                     self.assertIn("Open task IDs", messages[-1]["content"])
                     checked.append(prompt)
                 message = (
-                    ChatGateway._json_message({"report": {"requirement_summary": "Frequency Cap change", "summary": "Investigation results"}})
-                    if "# Impact assessment — canonical English report" in prompt else {"role": "assistant", "content": "调查结果"}
+                    ChatGateway._json_message(HANDOFF) if "# Impact investigation handoff" in prompt
+                    else {"role": "assistant", "content": "调查结果"}
                 )
             return ChatResult(message, {})
 
@@ -811,6 +842,14 @@ class LocalResponsesTest(unittest.TestCase):
             self.assertEqual(json.loads(results[1]["output"])["plan"]["tasks"][0]["evidence_ids"], ["E1"])
             if len(results) == 2:
                 return output(call("update_plan", "plan-2", {**plan, "tasks": [{**task, "status": "completed"}]}))
+            if len(results) == 3:
+                index = json.loads(results[1]["output"])["evidence_index"]
+                self.assertNotIn("excerpt", index[0])
+                return output(call("read_evidence", "lookup-1", {"evidence_id": "E1", "limit": 80}))
+            self.assertEqual(results[-1]["call_id"], "lookup-1")
+            stored = json.loads(results[-1]["output"])
+            self.assertEqual(stored["evidence_ids"], ["E1"])
+            self.assertEqual(stored["original_tool_span_id"], json.loads(results[1]["output"])["evidence_index"][0]["tool_span_id"])
             return reply("See E1 for the rule.")
 
         config = LLMConfig(provider="local_responses", model="test-model", reasoning_effort="low", max_tokens=1000)
@@ -874,7 +913,11 @@ class ProjectRepositoryTest(unittest.TestCase):
                 llm=LLMConfig(provider="openai_chat"),
             )
             response = {"report": {"requirement_summary": "Verify the scripts", "summary": "Fixture report"}}
-            model = SimpleNamespace(chat=lambda *_args, **_kwargs: ChatResult(ChatGateway._json_message(response), {}))
+            def chat(messages, *_args, **_kwargs):
+                result = HANDOFF if "\nPhase: investigation\n" in messages[0]["content"] else response
+                return ChatResult(ChatGateway._json_message(result), {})
+
+            model = SimpleNamespace(chat=chat)
             with patch("dhub.agents.runtime.create_client", return_value=model):
                 with patch("dhub.analyzer.load_codegraph", return_value=codegraph):
                     status, report, detail = analyze(config, "Verify the scripts", lambda _: None, lambda _: None)
@@ -897,13 +940,16 @@ class AgentBudgetTest(unittest.TestCase):
 
         def chat(messages, tools, *, timeout):
             nonlocal delegations, refused
-            if "# Impact assessment — canonical English report" in messages[0]["content"]:
+            prompt = messages[0]["content"]
+            if "\nPhase: report\n" in prompt:
+                return ChatResult(ChatGateway._json_message({"report": {
+                    "requirement_summary": DEMO_REQUIREMENT, "summary": "Summarized evidence collected within budget.",
+                }}), {})
+            if "# Impact investigation handoff" in prompt:
                 if not any(tool["function"]["name"] == "investigate_domain" for tool in tools or []):
                     self.assertEqual(refused, 2)
-                    self.assertEqual({tool["function"]["name"] for tool in tools}, {"update_plan"})
-                    return ChatResult(ChatGateway._json_message({"report": {
-                        "requirement_summary": DEMO_REQUIREMENT, "summary": "Summarized evidence collected within budget.",
-                    }}), {})
+                    self.assertEqual({tool["function"]["name"] for tool in tools}, {"update_plan"} | SHARED_LOOKUP_TOOLS)
+                    return ChatResult(ChatGateway._json_message(HANDOFF), {})
                 delegations += 1
                 calls = [tool_request("investigate_domain", {"question": "Check the document catalog"}, f"delegate-{delegations}")]
             elif messages[-1]["role"] == "tool":
@@ -938,7 +984,7 @@ class AgentBudgetTest(unittest.TestCase):
             if "\nPhase: report\n" in messages[0]["content"]:
                 self.assertIsNone(tools)
                 data = json.loads(messages[1]["content"])
-                self.assertEqual([entry["evidence_id"] for entry in data["evidence"]], ["E1"])
+                self.assertEqual([entry["evidence_id"] for entry in data["evidence_index"]], ["E1"])
                 return ChatResult(ChatGateway._json_message({"report": {
                     "requirement_summary": "Change Frequency Cap",
                     "summary": "The shared code was located before the investigation timed out.",
@@ -1184,12 +1230,15 @@ class PoCTest(unittest.TestCase):
                     "investigate_domain", "request:read_document", "result:read_document",
                     "investigate_code", "request:read_file", "result:read_file",
                     "investigate_domain", "request:read_document", "result:read_document",
-                    "report:invalid", "report", "localize",
+                    "handoff", "report:invalid", "report", "localize",
                 ])
                 self.assertEqual(gateway.calls, chinese_calls[:-1])
+                self.assertEqual(*gateway.investigation_inputs)
+                self.assertNotIn("original_requirement", gateway.investigation_inputs[0])
                 zh_input, en_input = gateway.assessment_inputs
-                self.assertEqual(zh_input, en_input)
+                self.assertEqual(zh_input["investigation_guidelines"], en_input["investigation_guidelines"])
                 self.assertEqual(zh_input["original_requirement"], DEMO_REQUIREMENT_ZH)
+                self.assertEqual(en_input["original_requirement"], DEMO_REQUIREMENT_ZH)
                 self.assertEqual(english_snapshot["report"]["explanation_locale"], "en")
             finally:
                 gateway.shutdown()

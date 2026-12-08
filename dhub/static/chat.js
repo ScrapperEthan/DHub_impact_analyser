@@ -123,6 +123,8 @@ function appendActivity(host) {
   steps.open = true;
   steps.hidden = true;
   const header = element("summary");
+  let userControlled = false;
+  header.addEventListener("click", () => { userControlled = true; });
   const count = element("span", "muted trace-count");
   header.append(uiText(element("span"), "Investigation Trace"), count);
   const list = element("div", "trace-list chat-trace-list");
@@ -134,7 +136,9 @@ function appendActivity(host) {
     steps.open = true;
     trace.focusEvidence(id);
   });
-  return { plan, steps, trace };
+  return { plan, steps, trace, collapse: () => {
+    if (!userControlled && !steps.matches(":focus-within")) steps.open = false;
+  } };
 }
 
 function setStatus(message = "", fault) {
@@ -313,7 +317,7 @@ function refreshTurn(turn, view, { activity, reply, collapse } = {}) {
     if (activity && !view.displayFailed) renderActivity(view, activity);
     if (collapse && view.activity) {
       view.activity.plan.collapse?.();
-      if (!view.activity.steps.matches(":focus-within")) view.activity.steps.open = false;
+      view.activity.collapse();
     }
   } catch {
     displayFailed(turn, view);
@@ -404,8 +408,7 @@ function handleEvent(work, event) {
       activity = event;
       break;
     default:
-      if (!traceTypes.has(event.type) || (event.agent_id === "main" && !event.type.startsWith("tool.")
-        && event.type !== "phase.issue")) return;
+      if (!traceTypes.has(event.type)) return;
       dhubUI.validateTrace(event);
       turn.trace.push(event);
       activity = event;

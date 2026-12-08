@@ -47,8 +47,8 @@ Confluence 和代码检索规则属于调查员的共享职责，Chat 调用相�
 
 ## 3. 生成阶段隔离与 Canonical Assessment
 
-1. 接收原始需求并标准化为英文调查需求，保留原文供需求信息提取、精确引用和证据校验。调查输入不包含所选 report locale 或中文 Checklist。Main 按同一英文 Investigation Guidelines 与调查指令执行调查；Domain/Code 使用同一套英文交接与取证要求。
-2. 调查完成后生成英文 Canonical Assessment（统一评估结果）。复用现有 Report / Checklist Schema 或兼容的结构化契约；确定 module/check ID、状态、证据和工具跨度、影响分类、适用范围、回归场景、待澄清问题、覆盖、依赖与缺口。先按原有证据规则校验与降级，不能将未经核实的模型输出作为冻结结论。
+1. 接收原始需求并标准化为英文调查需求，保留原文供需求信息提取、精确引用和证据校验。Main 按英文指南规划调查并输出精简 Findings、缺口和待复核的证据窗口，计划记录任务状态。Domain/Code 使用同一套英文交接与取证规则。
+2. 调查结束后，Main 在英文评估时间内读取选中的证据窗口，再用独立消息、Report Schema 和英文写作规范生成 Canonical Assessment。按原有 Schema 和证据规则校验 module/check ID、状态、证据和工具跨度、影响分类、适用范围、回归场景、覆盖与缺口。应用将校验后的结果作为冻结结论。
 3. 仅在终稿阶段使用保存的 report locale。英文可以直接使用经过校验和英文表达规范的 Canonical Assessment；中文从同一冻结结果本地化允许的解释文字。终稿阶段不可调用调查工具、重新派单或重新判定影响；可由 Main 的独立阶段/无工具模型调用实现，无需新 Agent。使用 `main-writing-common.md`（Chat 与 Report 共用）、`main-writing-report.md` 及独立的 `report-style-en.md` / `report-style-zh.md`。11 组中英文配对 Few-shot 覆盖 Impact Reason、Dev Check、Coverage、BA Check、QA Scenario、Open Question、Summary、跨组件 Potential impact、具体 Checklist、相同条件下变更前后行为及可确认或排除影响的验证依据。英文评估中的建议测试输入、数值、断言与适用范围在中文说明中原义保留。英文评估负责建立完整解释与行动建议；中文本地化仅调整获准字段中原有内容的语序与表述，不新增事实、机制、定义、例子或任务。英文调查阶段不加载中文终稿规范。
 4. 固定英文结构由程序提供。动态核查问题、ID、顺序、状态、影响类型、证据与跨度引用、回归关联和原始引文取自冻结的英文评估。终稿按字段允许列表翻译说明，包括覆盖范围、结论和缺口，并保留回归前提、适用条件和例外的原意。计数、雷达状态与签字状态由程序计算。中文生成失败时，报告显示已校验的英文结果、实际证据及失败提示。 [动态 Checklist](dynamic-checklist.md)
 5. 保存与回放时保留 Canonical Assessment（或等效可复用的英文结构化结果）及所选语言的报告，复用同次 run 的证据与 Trace，不重复调查。V1 不强制新增报告内即时切换或额外 API；但同一 Canonical Assessment 应可生成两种语言版本供验收，后续可复用。独立真实模型运行可能存在随机差异，验收跨语言一致性必须以同一冻结结果为基础，而非要求两个独立 LLM 调查逐字一致。
@@ -68,6 +68,6 @@ Confluence 和代码检索规则属于调查员的共享职责，Chat 调用相�
 
 Main 在调查前保留需求原文，并按需生成英文 `normalized_requirement`。原文供 Main 提取元数据和核验精确引用，Investigator 接收英文任务。应用将校验后的 `canonical_assessment`、报告展示字段与共用的 `evidence` 保存到同一运行。`language_policy: english-checklist-v1` 标识英文结构，Checklist 的 `schema_version: 2` 标识动态分组。`explanation_locale` 记录实际说明语言。中文生成失败时 `localization_status` 为 `failed`，使用英文说明并显示提示。
 
-中文终稿在专用预留阶段使用已校验英文评估。剩余预算用尽时直接保留英文，记录阶段错误。英文评估未生成时，调查结果使用固定的中英文降级文案，保留已有证据及可诊断的失败原因。旧记录按其保存的结构和语言呈现。 [阶段状态](../../contracts/api-ui-trace.md#影响报告约定)
+中文终稿在专用预留阶段使用已校验英文评估。剩余预算用尽时直接保留英文，记录阶段错误。英文评估未生成时，调查结果用当前 UI 语言显示标题、状态和降级提示，并保留已生成的 Findings、计划、证据及失败原因。旧记录按其保存的结构和语言呈现。 [阶段状态](../../contracts/api-ui-trace.md#影响报告约定)
 
 实现入口见 [Agents](../../../dhub/agents/README.md)、[报告](../../../dhub/reports/README.md) 和 [前端](../../../dhub/static/README.md)。本地及内网验证结果见 [Current Status](../../current-status.md)。 [V1 双语验收](../../validation/v1-acceptance.md#界面与报告语言)

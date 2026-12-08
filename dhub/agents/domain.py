@@ -10,17 +10,15 @@ class DomainKnowledgeInvestigator:
         self.tools = runtime.sources.domain.toolset()
 
     def run(self, state: State, parent_span: str, task: dict | None = None) -> dict:
-        stage = "Business rule follow-up" if state.get("domain") else "Check business rules"
+        follow_up = any(row["agent"] == self.agent_id for row in state.get("findings", []))
+        stage = "Business rule follow-up" if follow_up else "Check business rules"
         with self.runtime.agent_span(self.agent_id, stage, parent_span, task) as span:
             if self.runtime.offline:
                 return self.run_offline(state, span)
+            assignment = task or {"question": state["requirement"], "agent": self.agent_id}
             return self.runtime.investigate(
-                self.agent_id, span, stage, load_system_prompt("domain.md"), self.tools,
-                {
-                    "requirement": state["requirement"], "plan": state["plan"], "task": task,
-                    "domain_findings": state.get("domain", []), "code_findings": state.get("code", []),
-                    "snapshot": self.runtime.snapshot,
-                },
+                self.agent_id, span, stage, load_system_prompt("domain.md"),
+                {**self.tools, **self.runtime.shared_lookup_tools(state)}, self.runtime.assignment_context(state, assignment),
             )
 
     def run_offline(self, state: State, span: str) -> dict:

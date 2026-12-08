@@ -21,11 +21,16 @@ from pydantic import ValidationError
 
 from ..config import Settings
 from ..llm import LLMError, create_client
+from ..llm.types import LIMIT_CODES, ChatResult
 from ..sources.utils import SourceError, relative_path
+from ..tools.list_evidence import create_list_evidence_tool
+from ..tools.list_findings import create_list_findings_tool
 from ..tools.read_document import MAX_DOCUMENT_READ_CHARS
-from ..tools.registry import ToolDefinition
+from ..tools.read_evidence import create_read_evidence_tool
+from ..tools.registry import ToolDefinition, build_toolset
 from ..tools.utils.language import has_non_english_prose
 from ..tools.utils.paging import bounded_size
+from .findings import compact_finding, evidence_locator, relevant_findings
 
 if TYPE_CHECKING:
     from ..sources.manager import Sources
@@ -35,6 +40,9 @@ PROMPT_DIR = Path(__file__).parent.parent / "prompts"
 MAX_RUN_TOOLS = 50
 MAX_INVESTIGATOR_TOOLS = 8
 MAX_DELEGATIONS = 50
+MAX_SHARED_LOOKUPS = 24
+MAX_INVESTIGATOR_LOOKUPS = 4
+SHARED_LOOKUP_TOOLS = {"list_evidence", "read_evidence", "list_findings"}
 SEARCH_TOOLS = {"search_code", "search_documents"}
 GRAPH_TOOLS = {"codegraph_explore", "codegraph_read_result"}
 MAX_SEARCH_HISTORY = 8
@@ -42,6 +50,7 @@ TIME_LIMIT = "The run reached its time limit."
 INVESTIGATION_CUTOFF = "The investigation stopped near its time limit."
 TOOL_LIMIT = f"The run reached the limit of {MAX_RUN_TOOLS} source tool calls."
 BUDGET_MESSAGE = "No call budget or time remains for this request. Finish from existing evidence and state the gap."
+SHARED_LOOKUP_LIMIT = "The shared findings and evidence lookup budget is exhausted."
 DEFAULT_HINT = "Adjust the arguments or use another source tool, or record the gap."
 RECOVERY_HINTS = {
     "english_query_required": "Rephrase the query using English glossary terms and retry. Keep exact code identifiers.",
@@ -61,6 +70,8 @@ RECOVERY_HINTS = {
     "git_read_failed": "Check the path and revision from the snapshot, then use other sources if it persists.",
     "knowledge_unavailable": "The Confluence snapshot is unavailable. Record the gap.",
     "graph_result_not_found": "Use a result_id returned by codegraph_explore in this run.",
+    "evidence_not_found": "Use list_evidence to find an evidence ID in this run.",
+    "invalid_evidence_offset": "Use next_offset to page the saved window or the source continuation to read beyond it.",
 }
 VERBATIM_FINDING_FIELDS = frozenset({
     "excerpt", "quote", "source_quote", "path", "symbol", "page_id", "section_id", "repo_id",
@@ -69,21 +80,45 @@ VERBATIM_FINDING_FIELDS = frozenset({
 T = TypeVar("T")
 Phase = Literal["preparation", "normalization", "investigation", "report", "localization"]
 TIMEOUT_CODES = {"global_timeout", "phase_timeout", "call_timeout"}
+OUTPUT_LENGTH_CODES = {"output_token_limit", "ambiguous_token_limit", "token_limit"}
 
 
 def token_usage(usage: dict) -> dict[str, int]:
     """Normalise Chat Completions and Responses usage fields when the gateway reports them."""
+    if not isinstance(usage, dict):
+        return {}
+    details = [usage[key] for key in ("completion_tokens_details", "output_tokens_details")
+               if isinstance(usage.get(key), dict)]
     fields = {
-        "input": ("prompt_tokens", "input_tokens"),
-        "output": ("completion_tokens", "output_tokens"),
-        "total": ("total_tokens",),
+        "input": (usage.get("prompt_tokens"), usage.get("input_tokens")),
+        "output": (usage.get("completion_tokens"), usage.get("output_tokens")),
+        "total": (usage.get("total_tokens"),),
+        "reasoning": (usage.get("reasoning_tokens"), *(item.get("reasoning_tokens") for item in details)),
     }
     counts = {}
-    for name, keys in fields.items():
-        value = next((usage[key] for key in keys if isinstance(usage.get(key), int)), None)
+    for name, candidates in fields.items():
+        value = next((item for item in candidates if type(item) is int and item >= 0), None)
         if value is not None:
             counts[name] = value
     return counts
+
+
+def response_limit_error(result: ChatResult, usage: dict[str, int], limit: int) -> LLMError:
+    reason = result.incomplete_reason or result.finish_reason
+    code = LIMIT_CODES.get(reason) if isinstance(reason, str) else None
+    if code is None:
+        if reason is None:
+            code = "token_limit"  # Older adapters only report the truncation flag.
+        elif reason == "length" and usage.get("output", 0) >= limit:
+            code = "output_token_limit"
+        else:
+            code = "ambiguous_token_limit"
+    return LLMError({
+        "context_limit": "The request exceeded the model context window.",
+        "output_token_limit": "The model response reached its output token limit.",
+        "ambiguous_token_limit": "The gateway stopped at a length limit without identifying output or context as the cause.",
+        "token_limit": "The model adapter reported a truncated response.",
+    }[code], code=code)
 
 
 class RunDeadlineExceeded(TimeoutError):
@@ -213,8 +248,8 @@ class State(TypedDict, total=False):
     requirement: str
     plan: dict | None
     demo_case: bool
-    domain: list[dict]
     code: list[dict]
+    findings: list[dict]
 
 
 class AgentRuntime:
@@ -242,6 +277,7 @@ class AgentRuntime:
         self._evidence_by_tool: dict[str, str] = {}
         self._evidence_by_task: dict[str, dict[str, None]] = defaultdict(dict)
         self.tool_count = 0
+        self.shared_lookup_count = 0
         self.span_count = 0
         self._span_tasks: dict[str, str] = {}
         self.llm_calls = 0
@@ -252,7 +288,7 @@ class AgentRuntime:
         tokens = ", ".join(f"{key}={value}" for key, value in self.token_usage.items()) or "not reported"
         return (
             f"LLM calls={self.llm_calls} ({self.llm_seconds:.2f} s), source tools={self.tool_count}, "
-            f"evidence={len(self.evidence)}, tokens {tokens}"
+            f"shared lookups={self.shared_lookup_count}, evidence={len(self.evidence)}, tokens {tokens}"
         )
 
     def begin_report_finalization(self) -> None:
@@ -262,6 +298,9 @@ class AgentRuntime:
 
     def has_tool_budget(self) -> bool:
         return self.tool_count < MAX_RUN_TOOLS and self.remaining() > 0
+
+    def has_shared_lookup_budget(self, phase: Phase = "investigation") -> bool:
+        return self.shared_lookup_count < MAX_SHARED_LOOKUPS and self.budget.remaining(phase, monotonic()) > 0
 
     def note(self, text: str):
         self._limitation_count += 1
@@ -279,6 +318,9 @@ class AgentRuntime:
         now = monotonic()
         if now >= self.budget.phase_deadline(phase):
             raise self.budget.timeout(phase, now)
+
+    def has_model_time(self, phase: Phase, minimum: float = 0) -> bool:
+        return self.budget.model_deadline(phase) - monotonic() > minimum
 
     def within_phase(self, phase: Phase, operation: Callable[..., T], /, *args, **kwargs) -> T:
         try:
@@ -315,6 +357,11 @@ class AgentRuntime:
 
     def safe_text(self, value: str, limit: int) -> str:
         return self.redact_text(value)[:limit]
+
+    def safe_gateway_reason(self, value: object) -> str | None:
+        if isinstance(value, str) and re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]{0,63}", value):
+            return self.safe_text(value, 64)
+        return None
 
     def source_window_for_model(self, result: dict) -> dict:
         # Apply the same redactions to the returned and recorded source window.
@@ -373,17 +420,50 @@ class AgentRuntime:
     def task_evidence(self, task_id: str) -> list[str]:
         return list(self._evidence_by_task.get(task_id, {}))
 
-    def evidence_since(self, source_start: int) -> list[dict]:
-        ids = dict.fromkeys(self._evidence_by_tool[span] for span in self.source_span_ids[source_start:]
-                            if span in self._evidence_by_tool)
-        return [self.evidence[evidence_id] for evidence_id in ids]
+    def evidence_ids_since(self, source_start: int) -> list[str]:
+        return list(dict.fromkeys(self._evidence_by_tool[span] for span in self.source_span_ids[source_start:]
+                                  if span in self._evidence_by_tool))
 
-    def record_evidence(self, evidence: dict, span: str, agent_span: str) -> str:
+    def evidence_index(self, ids: list[str] | None = None) -> list[dict]:
+        return [evidence_locator(self.evidence[evidence_id], self.safe_text)
+                for evidence_id in (self.evidence if ids is None else dict.fromkeys(ids)) if evidence_id in self.evidence]
+
+    def shared_lookup_tools(self, state: State) -> dict[str, ToolDefinition]:
+        return build_toolset(
+            create_list_evidence_tool(self.evidence_index, self.task_evidence),
+            create_read_evidence_tool(self.evidence, lambda entry: evidence_locator(entry, self.safe_text)),
+            create_list_findings_tool(state.setdefault("findings", [])),
+        )
+
+    def record_finding(self, state: State, agent: str, task: dict, raw: dict, *, source_start: int | None = None) -> dict:
+        findings = state["findings"]
+        finding = {
+            "finding_id": f"F{len(findings) + 1}", "agent": agent, "task_id": task.get("task_id"),
+            "question": self.safe_text(task["question"], 400), **compact_finding(raw, self.evidence, self.safe_text),
+        }
+        if source_start is not None:
+            finding["investigation_span_ids"] = self.source_span_ids[source_start:]
+        findings.append(finding)
+        return finding
+
+    def assignment_context(self, state: State, task: dict) -> dict:
+        all_findings = state.get("findings", [])
+        related = relevant_findings(all_findings, task)
+        return {
+            "requirement": state["requirement"], "plan": state["plan"], "task": task, "snapshot": self.snapshot,
+            "domain_findings": [row for row in related if row["agent"] == "domain"],
+            "code_findings": [row for row in related if row["agent"] == "code"],
+            "findings_available": len(all_findings),
+            "evidence_index": self.evidence_index([evidence_id for row in related for evidence_id in row["evidence_ids"]]),
+        }
+
+    def record_evidence(self, evidence: dict, span: str, agent_span: str, agent: str) -> str:
         evidence_id = f"E{len(self.evidence) + 1}"
         task_id = self._span_tasks.get(agent_span)
         self.evidence[evidence_id] = {
             **evidence,
             "evidence_id": evidence_id,
+            "agent": agent,
             "tool_span_id": span,
             **({"task_id": task_id} if task_id is not None else {}),
         }
@@ -409,9 +489,16 @@ class AgentRuntime:
 
     def call_tool(
         self, agent: str, parent: str, tools: dict[str, ToolDefinition], name: str, arguments: dict, *, delegation: bool = False,
+        phase: Phase = "investigation",
     ) -> dict:
-        if not self.has_tool_budget():
-            self.note(str(self.budget.timeout("investigation")) if self.remaining() <= 0 else TOOL_LIMIT)
+        shared_lookup = not delegation and name in SHARED_LOOKUP_TOOLS
+        if shared_lookup and not self.has_shared_lookup_budget(phase):
+            message = (str(self.budget.timeout(phase)) if self.budget.remaining(phase, monotonic()) <= 0
+                       else SHARED_LOOKUP_LIMIT)
+            self.note(message)
+            return {"error": "budget_exhausted", "message": message}
+        if not shared_lookup and not self.has_tool_budget():
+            self.note(str(self.budget.timeout(phase)) if self.remaining() <= 0 else TOOL_LIMIT)
             return {"error": "budget_exhausted", "message": BUDGET_MESSAGE}
         definition = tools.get(name)
         if definition is None:
@@ -430,20 +517,25 @@ class AgentRuntime:
                     "message": "Send a non-empty question and, when a plan exists, a task_id from that plan.",
                 }
         read_key = self._read_key(name, definition, arguments)
-        if self.remaining() <= 0:
-            self.note(str(self.budget.timeout("investigation")))
+        if self.budget.remaining(phase, monotonic()) <= 0:
+            self.note(str(self.budget.timeout(phase)))
             return {"error": "budget_exhausted", "message": BUDGET_MESSAGE}
         cached = self._read_cache.get(read_key) if read_key is not None else None
-        if cached is None:
+        if shared_lookup:
+            self.shared_lookup_count += 1
+        elif cached is None:
             self.tool_count += 1
             if self.tool_count == MAX_RUN_TOOLS:
                 self.note(TOOL_LIMIT)
         span = self.new_span("tool")
-        self.source_span_ids.append(span)
+        if not shared_lookup:
+            self.source_span_ids.append(span)
         start = monotonic()
         meta = {
             "agent_id": agent, "tool_name": name, "span_id": span, "parent_span_id": parent,
             "input_summary": self.trace_input(arguments, definition.trace_fields),
+            **({"phase": phase, "lookup": True} if shared_lookup else {}),
+            **({"task_id": task_id} if (task_id := self._span_tasks.get(parent)) else {}),
         }
         self.emit({**meta, "type": "tool.started", "status": "running"})
         output = {}
@@ -452,7 +544,7 @@ class AgentRuntime:
         status = "succeeded"
         graph_call = name in GRAPH_TOOLS
         try:
-            deadline = self.budget.phase_deadline("investigation")
+            deadline = self.budget.phase_deadline(phase)
             if monotonic() >= deadline:
                 raise RunDeadlineExceeded(TIME_LIMIT)
             if cached is not None:
@@ -469,7 +561,7 @@ class AgentRuntime:
                     if evidence:
                         if result.get("redacted"):
                             evidence["redacted"] = True
-                        evidence_id = self.record_evidence(evidence, span, parent)
+                        evidence_id = self.record_evidence(evidence, span, parent, agent)
                         result = {**result, "evidence_ids": [evidence_id]}
                         if read_key is not None:
                             self._read_cache[read_key] = result
@@ -477,6 +569,11 @@ class AgentRuntime:
                 output["evidence_ids"] = result["evidence_ids"]
             if result.get("cache_hit"):
                 output.update(cache_hit=True, original_tool_span_id=result["original_tool_span_id"])
+            if name == "read_evidence":
+                evidence_id, = result["evidence_ids"]
+                self._link_evidence(evidence_id, span, parent)
+                output.update(original_tool_span_id=result["original_tool_span_id"], returned_chars=result["returned_chars"],
+                              source_truncated=bool(result["source_continuation"]))
             if read_key is not None and result.get("truncated"):
                 result = {**result, "hint": "Continue from the returned continuation offsets or read a narrower window."}
             for key in ("results", "lines"):
@@ -521,7 +618,7 @@ class AgentRuntime:
             status = "timeout" if "timeout" in error_code.lower() else "failed"
         except TimeoutError as exc:
             if isinstance(exc, RunDeadlineExceeded):
-                error = self.budget.timeout("investigation")
+                error = self.budget.timeout(phase)
                 error_code, error_summary = error.code, str(error)
             else:
                 error_code, error_summary = "timeout", "The tool call timed out."
@@ -601,6 +698,7 @@ class AgentRuntime:
         ]
         if phase == "investigation":
             block.append(f"Remaining global source tool calls: {remaining_calls}")
+            block.append(f"Remaining shared findings/evidence lookups: {MAX_SHARED_LOOKUPS - self.shared_lookup_count}")
             block.extend(f"Remaining {name}: {value}" for name, value in (counts or {}).items())
             block.append("Prioritize unresolved high-impact questions. Avoid duplicate reads. "
                          "When time is low, finish with the findings and gaps already identified.")
@@ -609,14 +707,16 @@ class AgentRuntime:
         self.llm_calls += 1
         call = self.llm_calls
         usage = {}
+        diagnostics = {}
         tool_calls = None
         error = None
         try:
             result = run_before_deadline(deadline, self.client.chat, request, tools, timeout=timeout)
             usage = token_usage(result.usage)
+            diagnostics.update(finish_reason=result.finish_reason, incomplete_reason=result.incomplete_reason)
             tool_calls = len(result.message.get("tool_calls") or [])
             if result.truncated:
-                raise LLMError("The model response reached its output token limit.", code="token_limit")
+                raise response_limit_error(result, usage, self.settings.llm.max_tokens)
             return result.message
         except RunDeadlineExceeded:
             error = (self.budget.timeout(phase) if deadline == phase_deadline else
@@ -624,6 +724,8 @@ class AgentRuntime:
             raise error from None
         except LLMError as exc:
             error = exc
+            usage.update(token_usage(exc.usage))
+            diagnostics.update(exc.diagnostics)
             raise
         except TimeoutError:
             error = LLMError("The model request timed out.", code="call_timeout")
@@ -642,12 +744,18 @@ class AgentRuntime:
                 "agent_id": agent, "phase": phase, "status": status, "elapsed_ms": round((end - start) * 1000),
                 "input_summary": {
                     **before, "call": call, "operation": operation, "timeout_ms": round(timeout * 1000),
+                    "provider": self.safe_text(self.settings.llm.provider, 80),
+                    "model": self.safe_text(self.settings.llm.model, 180) or None,
+                    "output_token_limit": self.settings.llm.max_tokens,
                     "offered_tools": len(tools or []),
                     "remaining_source_calls": remaining_calls if phase == "investigation" else None,
                     **{f"remaining_{key.replace(' ', '_')}": value for key, value in (counts or {}).items()},
                 },
                 "output_summary": {
                     **self.budget.timing(phase, end), "tool_calls": tool_calls, "usage": usage or None,
+                    **{key: self.safe_gateway_reason(diagnostics.get(key))
+                       for key in ("finish_reason", "incomplete_reason", "gateway_code", "gateway_parameter")},
+                    "http_status": diagnostics.get("http_status") if type(diagnostics.get("http_status")) is int else None,
                     "remaining_source_calls": MAX_RUN_TOOLS - self.tool_count if phase == "investigation" else None,
                 },
             }
@@ -682,16 +790,26 @@ class AgentRuntime:
         messages: list[dict],
         tools: dict[str, ToolDefinition],
     ) -> str | None:
-        tool_schema = [convert_to_openai_tool(definition.tool) for definition in tools.values()]
-        count = 0
+        schemas = {name: convert_to_openai_tool(definition.tool) for name, definition in tools.items()}
+        source_count = 0
+        shared_count = 0
+
+        def can_call(name: str) -> bool:
+            if not self.can_investigate():
+                return False
+            if name in SHARED_LOOKUP_TOOLS:
+                return shared_count < MAX_INVESTIGATOR_LOOKUPS and self.has_shared_lookup_budget()
+            return source_count < MAX_INVESTIGATOR_TOOLS and self.has_tool_budget()
 
         def invoke(name: str, arguments: dict) -> dict:
             return self.call_tool(agent, span, tools, name, arguments)
 
-        for _ in range(MAX_INVESTIGATOR_TOOLS + 1):
-            active_tools = tool_schema if count < MAX_INVESTIGATOR_TOOLS and self.has_tool_budget() and self.can_investigate() else None
-            message = self.chat(messages, active_tools, agent=agent, span=span,
-                                counts={"investigator source tool calls": MAX_INVESTIGATOR_TOOLS - count})
+        for _ in range(MAX_INVESTIGATOR_TOOLS + MAX_INVESTIGATOR_LOOKUPS + 1):
+            active_tools = [schema for name, schema in schemas.items() if can_call(name)]
+            message = self.chat(messages, active_tools or None, agent=agent, span=span, counts={
+                "investigator source tool calls": MAX_INVESTIGATOR_TOOLS - source_count,
+                "investigator shared lookups": MAX_INVESTIGATOR_LOOKUPS - shared_count,
+            })
             calls = message.get("tool_calls", [])
             if not calls:
                 return message.get("content")
@@ -699,11 +817,15 @@ class AgentRuntime:
                 raise LLMError("The investigator returned tool calls during its findings turn.", code="illegal_tool_calls")
             messages.append(message)
             for call in calls:
-                if count < MAX_INVESTIGATOR_TOOLS and self.has_tool_budget() and self.can_investigate():
-                    count += 1
+                name = call["function"]["name"]
+                if can_call(name):
+                    if name in SHARED_LOOKUP_TOOLS:
+                        shared_count += 1
+                    else:
+                        source_count += 1
                     messages.append(self.tool_message(call, invoke))
                 else:
-                    self.note(INVESTIGATION_CUTOFF if not self.can_investigate() else "The investigator reached its tool call limit.")
+                    self.note(INVESTIGATION_CUTOFF if not self.can_investigate() else "The investigator reached a tool call limit.")
                     messages.append(self.tool_message(call))
         raise LLMError("The investigator reached its model turn limit.")
 

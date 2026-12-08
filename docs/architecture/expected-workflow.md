@@ -195,9 +195,10 @@ Domain / Code 的每条事实应携带 evidence_ids。Graph State 或单次运�
 | 固定资料快照 | `analyzer._start_runtime` → `Sources.snapshot` | 绑定文档与代码版本，分析运行将快照写入记录 |
 | 理解、规划与综合 | `main` | 按任务指令理解需求或对话上下文，依据已取得的调查结果决定下一步 |
 | 维护显式计划 | `delegate` → `update_plan` | 校验计划、分配版本，并及时发布快照。Main 通过工具结果得到已保存的计划 |
-| 查业务规则或实现 | `delegate` → `Domain.run` 或 `Code.run` | 派单带具体问题，显式计划派单附 `task_id`。Investigator 使用当前计划、双方 findings 和快照执行只读工具 |
-| 继续调查 | `delegate` → `main` | 将 findings 和新证据追加到主 Agent 的工具结果，继续判断是否补查 |
-| 校验并交付 | `main` → `END`。分析执行 `ground_report()` 和 `render_assessment()` | Chat 交付回复。分析校验英文评估，再按提交语言呈现说明。模型的英文草稿可修复一次 |
+| 查业务规则或实现 | `delegate` → `Domain.run` 或 `Code.run` | 派单带具体问题、相关 Findings 和证据定位。显式任务附 `task_id`。调查员在本次快照上执行只读工具 |
+| 继续调查 | `delegate` → `main` | 追加 Findings 和证据索引。按需查找其他发现或在本次证据表复读，继续判断是否补查 |
+| 交付调查 | `main` → `END` | Chat 交付回复。分析保留 Findings、计划任务状态、证据引用和缺口 |
+| 生成、校验与呈现 | `_write_report()` → `ground_report()` → `render_assessment()` | Main 按需复核后独立生成英文评估，按阶段预算修复格式或精简重试，再按提交语言呈现 |
 
 离线样例按固定顺序调查，并从首次 Code 调查保存的结果接着翻页。真实资料上的发现和报告质量仍需项目联调验证。 [Main](../../dhub/agents/main.py) · [Domain](../../dhub/agents/domain.py) · [Code](../../dhub/agents/code.py)
 
@@ -208,7 +209,8 @@ POST /api/runs
   app.create_run → RunStore.create_run → executor.submit
   app._execute_run → analyzer.analyze
     Sources 绑定文档和仓库快照 → AgentRuntime
-    Main 按需标准化需求 → Main 与 Investigator 英文调查 → 校验英文评估
+    Main 标准化 → 英文调查 → Findings、计划和证据索引
+    Main 按需复读 → 独立英文评估 → 校验证据
     render_assessment 按 locale 呈现说明
   RunStore.finish_run → 报告、状态和 run.finished
 
@@ -222,9 +224,9 @@ FastAPI 用同一个工作线程处理分析和聊天。分析事件写入 SQLit
 
 ### 6.3 State、Runtime 与证据校验
 
-- `MainTurn` 是 LangGraph 的消息与输出状态。调查还在同次运行的 `State` 中积累两侧 findings 和最新计划。 [Main 规划提示词](../../dhub/prompts/main-plan.md)
+- `MainTurn` 是 LangGraph 的消息与输出状态。同次运行的 `State` 保存稳定 ID 的结构化 Findings 和最新计划。 [Main 规划提示词](../../dhub/prompts/main-plan.md)
 - **AgentRuntime** 保存单次运行的快照、证据、资料工具计数、截止时间、限制说明和 Trace。Investigator 按白名单执行工具，将 `role=tool` 结果送回模型。到时停止派单，尚未返回的外部结果丢弃。适配器可设置自己的请求超时以及时释放连接。
 - **Report** 由 Pydantic 校验。现有支持状态为 `supported`、`partially_supported`、`change_required` 或 `unknown`。影响项的 `kind` 对应流程、规则、代码、配置、测试、下游或冲突，`effect` 表示直接变更、间接影响或需核实，`status` 表示已确认、潜在或未知。`related_item_ids` 记录本次报告内的关联，回归场景保留 `given`、`before`、`proposed` 和证据引用。
 - **ground_report** 去掉未知证据 ID 和无效关联。没有有效引用的现有支持或确认项降为 `unknown`，无证据的场景清空 `before`。当前校验的范围是引用能否定位，引用是否支持具体结论仍需核对原文。超时、缺资料等限制随报告返回。
 
-Main 已返回的有效评估可直接校验证据。调查到期时闭合仍开放的计划任务，再从已有 findings、证据和缺口无工具生成英文评估。英文评估保存在 `report.canonical_assessment`，外层字段用于呈现。中文生成只接收允许翻译的解释字段，失败时保留正式英文报告。英文评估未完成时保存可用证据及阶段原因。 [报告模块](../../dhub/reports/README.md) · [角色实现](../../dhub/agents/README.md)
+调查到期时闭合开放任务。Main 用已有 Findings、索引、选读证据和缺口生成英文评估，引用校验使用完整的运行证据表。评估保存在 `report.canonical_assessment`，外层字段用于呈现。中文生成只接收允许翻译的字段，失败时保留正式英文评估。英文评估未完成时保存调查结果和阶段原因。 [报告模块](../../dhub/reports/README.md) · [角色实现](../../dhub/agents/README.md)

@@ -18,15 +18,15 @@ Main 从工具结果读取最新版本。准备结束时，可以再检查一次
 
 ### 多轮调查和交接
 
-`main` 在英文 `question` 中给出范围、已知发现和待核实问题。显式计划中的派单还需附上 `task_id`。Investigator 收到英文调查请求、快照、已有 findings 和当前计划。运行时把实际读取的证据绑定到任务，并在计划快照中发布 `evidence_ids`。 [共享规划指令](../../dhub/prompts/main-plan.md)
+`main` 在英文 `question` 中给出范围、已知发现和待核实问题。显式计划中的派单还需附上 `task_id`。Investigator 收到英文调查请求、快照、相关 Findings、证据定位和当前计划，并在独立消息中取证。运行时把实际读取和复读的证据绑定到任务，在计划快照中发布 `evidence_ids`。 [共享规划指令](../../dhub/prompts/main-plan.md)
 
-调查结果带着本次新登记的证据返回 `main`。例如，Main 可根据频控规则写出代码任务，调查 `should_allow_campaign` 的 Outbound 分支和 Inbound 调用。发现适用范围仍有缺口时，再派 Domain 核对例外。两种任务模式都可以重复派单。
+单次运行的调查状态保存带 `finding_id` 的结构化 Findings。调查结果向 Main 返回发现和证据索引。三个角色可查询其他 Findings 及证据定位，按需读取原窗口。例如，Code 可先从 Domain 的频控发现找到配置和函数线索，再用 `read_evidence` 核对例外。窗口和原工具 Trace 留在同一次运行的证据表。 [共享工具契约](../contracts/expected-tools.md#13-共享-findings-与-evidence)
 
-Chat 按对话语言回复。分析草稿经 Pydantic 校验，失败时可尝试一次修复。`ground_report()` 核对同次运行的证据 ID，降低缺证结论的确定性，形成英文 Canonical Assessment。终稿阶段用同一份评估生成英文或中文说明。离线 Frequency Cap 样例按固定脚本调查并沿用报告校验。 [终稿提示词](../../dhub/prompts/README.md#终稿表达规则) · [报告模块](../../dhub/reports/README.md)
+Chat 按对话语言回复。Analyze 的调查以 Findings、缺口和待核对的证据窗口结束。Main 在独立的英文评估阶段按需复读，再用新的无工具请求生成报告。Pydantic 和 `ground_report()` 校验结构、语言和同次运行的证据 ID。终稿用冻结评估生成英文或中文说明。离线 Frequency Cap 样例按固定脚本调查并沿用报告校验。 [终稿提示词](../../dhub/prompts/README.md#终稿表达规则) · [报告模块](../../dhub/reports/README.md)
 
 ### 运行状态和预算
 
-一次分析或聊天最多执行 **50 次实际资料工具调用**。Main 派单和计划更新分别最多尝试 50 次，每次 Investigator 受派最多尝试 8 次资料调用。总时限从资料准备起计时，默认 **600 秒**，可配置到 **3600 秒**。在线分析为正式英文评估预留 60 秒，中文请求另预留 40 秒。配置可调整，英文与中文共用调查流程，Chat 和离线样例直接使用总时限。 [配置和默认值](../../dhub/config/README.md)
+一次分析或聊天最多执行 **50 次实际资料工具调用**。Main 派单和计划更新分别最多尝试 50 次，每次 Investigator 受派最多尝试 8 次资料调用。Findings 和证据查询每次派单最多 4 次，单次运行最多 24 次，含英文评估前复读。总时限从资料准备起计时，默认 **600 秒**，可配置到 **3600 秒**。在线分析为英文评估预留 60 秒，中文请求另预留 40 秒。Chat 和离线样例直接使用总时限。所有在线模型调用共用默认 **32768** 的单次输出上限。 [配置和默认值](../../dhub/config/README.md)
 
 每次模型调用前刷新当前阶段、剩余秒数和适用的工具计数。资料准备、需求标准化、规划和调查共享调查截止时间。临近截止停止新派单、资料调用及模型计划更新。外部工作超时后，调用线程继续收尾，丢弃迟到的模型和资料结果。正式评估或降级调查结果保留已登记的证据和缺口。 [运行时源码](../../dhub/agents/runtime.py) · [交付状态](../contracts/api-ui-trace.md#影响报告约定)
 

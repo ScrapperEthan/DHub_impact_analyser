@@ -9,7 +9,7 @@ import httpx
 
 from ..config.model import LOCAL_RESPONSES_BASE_URL, LLMConfig
 from .http import model_endpoint, post_json
-from .types import ChatResult, LLMError
+from .types import LIMIT_CODES, ChatResult, LLMError
 
 
 class LocalResponses:
@@ -51,10 +51,8 @@ class LocalResponses:
     ) -> ChatResult:
         payload = {
             "model": self.config.model, "input": self._input(messages), "store": False, "stream": False,
-            "include": ["reasoning.encrypted_content"],
+            "include": ["reasoning.encrypted_content"], "max_output_tokens": self.config.max_tokens,
         }
-        if self.config.max_tokens is not None:
-            payload["max_output_tokens"] = self.config.max_tokens
         if self.config.reasoning_effort:
             payload["reasoning"] = {"effort": self.config.reasoning_effort}
         if tools:
@@ -68,9 +66,13 @@ class LocalResponses:
         usage = usage if isinstance(usage, dict) else {}
         if data.get("status") not in (None, "completed"):
             details = data.get("incomplete_details")
-            if isinstance(details, dict) and details.get("reason") == "max_output_tokens":
-                return ChatResult({"role": "assistant", "content": None}, usage, truncated=True)
-            raise LLMError("The model gateway returned an incomplete Responses result.", code="gateway_protocol")
+            reason = details.get("reason") if isinstance(details, dict) else None
+            if isinstance(reason, str) and (reason in LIMIT_CODES or reason == "length"):
+                return ChatResult({"role": "assistant", "content": None}, usage, truncated=True, incomplete_reason=reason)
+            raise LLMError(
+                "The model gateway returned an incomplete Responses result.", code="gateway_protocol",
+                usage=usage, diagnostics={"incomplete_reason": reason},
+            )
         try:
             output = data["output"]
             if not isinstance(output, list):
@@ -95,4 +97,6 @@ class LocalResponses:
                 message.update(tool_calls=calls, _responses_output=output)
             return ChatResult(message, usage)
         except (KeyError, TypeError, ValueError):
-            raise LLMError("The model gateway returned an invalid Responses result.", code="gateway_protocol") from None
+            raise LLMError(
+                "The model gateway returned an invalid Responses result.", code="gateway_protocol", usage=usage,
+            ) from None

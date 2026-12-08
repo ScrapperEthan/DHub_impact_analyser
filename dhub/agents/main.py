@@ -5,7 +5,7 @@ from typing import TypedDict, TypeVar
 
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from langgraph.graph import END, START, StateGraph
-from pydantic import ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ..config.chat import CHAT_LIMITS
 from ..llm import LLMError
@@ -16,6 +16,7 @@ from ..reports.locale import ReportLocale, chinese_limitation
 from ..reports.localization import render_assessment, render_unassessed
 from ..tools.investigate_code import create_investigate_code_tool
 from ..tools.investigate_domain import create_investigate_domain_tool
+from ..tools.read_evidence import EvidenceWindow
 from ..tools.registry import build_toolset
 from ..tools.update_plan import create_update_plan_tool
 from ..tools.utils.delegation import run_investigation
@@ -24,8 +25,9 @@ from .code import CodeInvestigator
 from .domain import DomainKnowledgeInvestigator
 from .planning import OPEN_TASK_STATUSES
 from .runtime import (
-    BUDGET_MESSAGE, INVESTIGATION_CUTOFF, MAX_DELEGATIONS, MAX_RUN_TOOLS, TIME_LIMIT, TIMEOUT_CODES, TOOL_LIMIT,
-    AgentRuntime, State, as_json, json_object, load_system_prompt,
+    BUDGET_MESSAGE, INVESTIGATION_CUTOFF, MAX_DELEGATIONS, MAX_RUN_TOOLS, MAX_SHARED_LOOKUPS, OUTPUT_LENGTH_CODES,
+    SHARED_LOOKUP_TOOLS, TIME_LIMIT, TIMEOUT_CODES, TOOL_LIMIT, VERBATIM_FINDING_FIELDS, AgentRuntime, State, as_json,
+    json_object, load_system_prompt,
 )
 
 MAIN_PROMPTS = ("boe-prod-context.md", "main-plan.md")
@@ -33,17 +35,30 @@ REPORT_SCHEMA = as_json(Report.model_json_schema())
 MAX_REPLY_CHARS = CHAT_LIMITS["assistant_chars"]
 MAX_PLAN_UPDATES = 50
 DELEGATION_LIMIT = f"The run reached the limit of {MAX_DELEGATIONS} investigator assignments."
-REPAIRABLE_REPORT_ERRORS = {"invalid_json", "invalid_schema", "report_language", "illegal_tool_calls", "token_limit"}
+REPAIRABLE_REPORT_ERRORS = {"invalid_json", "invalid_schema", "report_language", "illegal_tool_calls"}
+RECOVERABLE_INVESTIGATION_ERRORS = TIMEOUT_CODES | OUTPUT_LENGTH_CODES | {
+    "investigation_cutoff", "invalid_json", "invalid_findings", "illegal_tool_calls", "context_limit",
+}
 VERBATIM_REPORT_FIELDS = frozenset({
     "jira_id", "title", "change_type", "assessment_date", "participants", "requirement_quote", "target", "contract", "owner",
 })
 FREQUENCY_TERMS = ("frequency cap", "频控", "触达频次", "频次上限")
-Result = TypeVar("Result", str, Report)
+
+
+class InvestigationHandoff(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    findings: list[dict] = Field(default_factory=list, max_length=8)
+    open_questions: list[str] = Field(max_length=12)
+    evidence_to_review: list[EvidenceWindow] = Field(default_factory=list, max_length=6)
+
+
+Result = TypeVar("Result", str, InvestigationHandoff)
 
 
 class MainTurn(TypedDict, total=False):
     messages: list[dict]
-    output: str | Report
+    output: str | InvestigationHandoff
     repairing: bool
     reviewing_plan: bool
 
@@ -73,13 +88,17 @@ class MainProcessImpactAnalyser:
             translations: dict[str, str] = {}
             normalized, issue = self._normalize_requirement(requirement, span)
             draft = None
+            investigation = {}
+            retained_gaps = []
             investigation_status = "not_started"
             if normalized is not None:
-                try:
-                    draft = (self._offline_analysis(normalized, span, translations) if self.runtime.offline
-                             else self._assess_online(normalized, requirement, span))
-                except LLMError as exc:
-                    issue = self.runtime.issue("report", span, exc, operation="assessment unavailable")
+                if self.runtime.offline:
+                    draft = self._offline_analysis(normalized, span, translations)
+                else:
+                    state: State = {"requirement": normalized, "plan": None, "findings": []}
+                    draft, issue = self._assess_online(state, requirement, span)
+                    investigation = {"investigation_findings": state["findings"], "investigation_plan": state["plan"]}
+                    retained_gaps = [gap for row in state["findings"] for gap in row.get("open_questions", [])]
                 investigation_status = "partial" if self.runtime.limits else "complete"
 
             if draft is not None:
@@ -100,16 +119,18 @@ class MainProcessImpactAnalyser:
                 else:
                     canonical["normalized_requirement"] = normalized
                     report = self._present_assessment(canonical, locale, span, translations)
-                    return {**report, "investigation_status": investigation_status, "report_status": "completed"}
+                    return {**report, **investigation, "investigation_status": investigation_status, "report_status": "completed"}
 
             if issue:
                 self.runtime.failure = (issue["error_summary"] if issue["error_code"] == "global_timeout" else
                                         f"The model did not produce a valid report. {issue['error_summary']}")
                 self.runtime.note(self.runtime.failure)
-            return render_unassessed(
-                requirement, normalized, locale, dict(self.runtime.evidence), self.runtime.limits,
+            unassessed = render_unassessed(
+                requirement, normalized, locale, dict(self.runtime.evidence),
+                list(dict.fromkeys([*self.runtime.limits, *retained_gaps])),
                 investigation_status=investigation_status, issue=issue,
             )
+            return {**unassessed, **investigation}
 
     def _present_assessment(self, canonical: dict, locale: ReportLocale, span: str, translations: dict) -> dict:
         if locale == "en":
@@ -143,7 +164,7 @@ class MainProcessImpactAnalyser:
                 reply = self.runtime.chat([
                     {"role": "system", "content": prompt},
                     {"role": "user", "content": as_json({"requirement": original})},
-                ], span=normalization_span, phase="normalization")
+                ], span=normalization_span, phase="normalization", operation="Normalize requirement")
                 if reply.get("tool_calls"):
                     raise LLMError("Requirement normalization cannot use tools.", code="illegal_tool_calls")
                 result = json_object(reply.get("content"))
@@ -158,67 +179,104 @@ class MainProcessImpactAnalyser:
                 self.runtime.note("The requirement could not be normalized into English. Investigation did not start.")
                 return None, self.runtime.issue("normalization", normalization_span, exc)
 
-    def _assess_online(self, normalized: str, original: str, span: str) -> Report:
-        prompt = load_system_prompt(
-            *MAIN_PROMPTS, "main-writing-common.md", "main-writing-report.md", "report-style-en.md", "main-report.md",
-        )
-        prompt += "\n\nReport JSON Schema:\n" + REPORT_SCHEMA
+    def _assess_online(self, state: State, original: str, span: str) -> tuple[Report | None, dict | None]:
+        normalized = state["requirement"]
         data = {
             "requirement": normalized,
             "investigation_guidelines": INVESTIGATION_GUIDELINES,
             "snapshot": self.runtime.snapshot,
-            "limitations": self.runtime.limits,
         }
-        if original != normalized:
-            data["original_requirement"] = original
-        messages = [{"role": "user", "content": as_json(data)}]
-        findings: State = {"requirement": normalized, "plan": None, "domain": [], "code": []}
-        repair = None
-        try:
-            return self._run_online(normalized, messages, span, prompt, self._parse_report, assessment=findings)
-        except LLMError as exc:
-            issue = self.runtime.issue("investigation", span, exc)
-            if exc.code in REPAIRABLE_REPORT_ERRORS:
-                repair = issue["error_summary"]
-            else:
+        handoff = InvestigationHandoff(open_questions=[])
+        with self.runtime.agent_span(self.agent_id, "Investigate change request", span) as investigation_span:
+            try:
+                handoff = self._run_online(
+                    normalized, [{"role": "user", "content": as_json(data)}], investigation_span,
+                    load_system_prompt(*MAIN_PROMPTS, "main-investigate.md"), self._parse_investigation, investigation=state,
+                )
+                if handoff.findings or handoff.open_questions:
+                    finding = self.runtime.record_finding(state, self.agent_id, {"question": "Synthesize the investigation"}, {
+                        "findings": handoff.findings, "open_questions": handoff.open_questions,
+                    })
+                    for gap in finding.get("open_questions", []):
+                        self.runtime.note(gap)
+            except LLMError as exc:
+                issue = self.runtime.issue("investigation", investigation_span, exc, operation="finish investigation")
                 self.runtime.note(issue["error_summary"])
-                if exc.code not in TIMEOUT_CODES | {"investigation_cutoff"}:
-                    raise
+                if exc.code not in RECOVERABLE_INVESTIGATION_ERRORS:
+                    return None, issue
 
         report_data = {
-            **data, "plan": findings["plan"], "domain_findings": findings["domain"], "code_findings": findings["code"],
-            "limitations": list(self.runtime.limits), "investigation_span_ids": list(self.runtime.source_span_ids),
-            "evidence": [
-                {**entry, "excerpt": entry["excerpt"][:1800],
-                 **({"excerpt_truncated": True} if len(entry["excerpt"]) > 1800 else {})}
-                for entry in self.runtime.evidence.values()
-            ],
+            **data, "plan": state["plan"],
+            "domain_findings": [row for row in state["findings"] if row["agent"] == "domain"],
+            "code_findings": [row for row in state["findings"] if row["agent"] == "code"],
+            "main_findings": [row for row in state["findings"] if row["agent"] == "main"],
+            "investigation_span_ids": list(self.runtime.source_span_ids), "evidence_index": self.runtime.evidence_index(),
         }
-        return self._write_report(report_data, span, prompt, repair)
+        if original != normalized:
+            report_data["original_requirement"] = original
+        try:
+            return self._write_report(report_data, span, state, handoff.evidence_to_review), None
+        except LLMError as exc:
+            return None, self.runtime.issue("report", span, exc, operation="assessment unavailable")
 
-    def _write_report(self, data: dict, span: str, prompt: str, repair: str | None) -> Report:
+    def _write_report(self, data: dict, span: str, state: State, evidence_to_review: list[EvidenceWindow]) -> Report:
         self.runtime.begin_report_finalization()
         with self.runtime.agent_span(self.agent_id, "Finalize English report", span) as report_span:
+            tools = self.runtime.shared_lookup_tools(state)
+            reviewed = []
+            windows = dict.fromkeys((window.evidence_id, window.offset, window.limit) for window in evidence_to_review)
+            for evidence_id, offset, limit in windows:
+                if not self.runtime.has_model_time("report"):
+                    self.runtime.note("Time ran out before requested evidence windows could be reviewed for the report.")
+                    break
+                result = self.runtime.call_tool(self.agent_id, report_span, tools, "read_evidence", {
+                    "evidence_id": evidence_id, "offset": offset, "limit": limit,
+                }, phase="report")
+                if "error" not in result:
+                    reviewed.append(result)
+                elif result["error"] == "budget_exhausted":
+                    break
+            data = {**data, "reviewed_evidence": reviewed, "limitations": list(self.runtime.limits)}
             try:
-                return self._request_report(data, report_span, prompt, repair)
+                return self._request_report(data, report_span)
             except LLMError as exc:
-                if repair is not None or exc.code not in REPAIRABLE_REPORT_ERRORS:
-                    raise
-                issue = self.runtime.issue("report", report_span, exc, operation="first English draft")
-                return self._request_report(data, report_span, prompt, issue["error_summary"])
+                error = exc
+            if error.code in REPAIRABLE_REPORT_ERRORS and self.runtime.has_model_time("report"):
+                issue = self.runtime.issue("report", report_span, error, operation="first English draft")
+                try:
+                    return self._request_report(data, report_span, repair=issue["error_summary"])
+                except LLMError as exc:
+                    error = exc
+            if error.code not in OUTPUT_LENGTH_CODES:
+                raise error
+            minimum = min(10, self.runtime.budget.report_reserve / 4, self.runtime.settings.llm.timeout / 4)
+            if not self.runtime.has_model_time("report", minimum):
+                raise LLMError(f"{error} Insufficient time for a compact English report retry.", code=error.code)
+            self.runtime.issue("report", report_span, error, operation="retry with a compact assessment")
+            return self._request_report(data, report_span, compact=True)
 
-    def _request_report(self, data: dict, span: str, prompt: str, repair: str | None) -> Report:
-        instructions = (
-            "Finalization: the investigation is closed. Use only the supplied findings and evidence. "
-            "Report the recorded coverage gaps and leave uninvestigated topics Not checked. "
-            "Do not request tools, delegate, or update the plan. Return the Report JSON object."
+    def _request_report(self, data: dict, span: str, *, repair: str | None = None, compact: bool = False) -> Report:
+        style = () if compact else ("report-style-en.md",)
+        prompt = load_system_prompt(
+            "boe-prod-context.md", "main-writing-common.md", "main-writing-report.md", *style, "main-report.md",
         )
+        prompt += "\n\nReport JSON Schema:\n" + REPORT_SCHEMA
+        operation = "finalize assessment"
         if repair is not None:
-            instructions += " Correct the previous invalid report: " + repair
+            prompt += "\n\nCorrect the previous invalid report: " + repair
+            operation = "schema repair"
+        if compact:
+            prompt += (
+                "\n\nCompact assessment after a length stop: use one short sentence of at most 20 words per prose field "
+                "where possible. Omit optional restatements and examples. Keep seven-domain coverage, each materially "
+                "distinct check, evidence citations, conflicts, Not checked scopes, and unresolved gaps. "
+                "Retain the same JSON schema and result statuses."
+            )
+            operation = "compact assessment"
         reply = self.runtime.chat([
-            {"role": "system", "content": prompt + "\n\n" + instructions},
+            {"role": "system", "content": prompt},
             {"role": "user", "content": as_json(data)},
-        ], span=span, phase="report", operation="schema repair" if repair is not None else "finalize assessment")
+        ], span=span, phase="report", operation=operation)
         if reply.get("tool_calls"):
             raise LLMError("English report finalization cannot use tools.", code="illegal_tool_calls")
         return self.runtime.within_phase("report", self._parse_report, reply.get("content"))
@@ -230,7 +288,7 @@ class MainProcessImpactAnalyser:
         reply = self.runtime.chat([
             {"role": "system", "content": prompt},
             {"role": "user", "content": as_json({"explanations": explanations})},
-        ], span=span, phase="localization")
+        ], span=span, phase="localization", operation="Chinese explanations")
         if reply.get("tool_calls"):
             raise LLMError("Report localization cannot use tools.", code="illegal_tool_calls")
         result = json_object(reply.get("content"))
@@ -240,16 +298,19 @@ class MainProcessImpactAnalyser:
 
     def _run_online(
         self, requirement: str, messages: list[dict], span: str, prompt: str, parse: Callable[[str | None], Result],
-        *, assessment: State | None = None,
+        *, investigation: State | None = None,
     ) -> Result:
         domain = DomainKnowledgeInvestigator(self.runtime)
         code = CodeInvestigator(self.runtime)
-        findings: State = assessment if assessment is not None else {"requirement": requirement, "plan": None, "domain": [], "code": []}
+        findings: State = investigation if investigation is not None else {
+            "requirement": requirement, "plan": None, "findings": [],
+        }
         task_agents: dict[str, str] = {}
         remaining_delegations = MAX_DELEGATIONS
         remaining_plan_updates = MAX_PLAN_UPDATES
         # A model can return unavailable tools without consuming either tool budget.
-        remaining_tool_rounds = MAX_DELEGATIONS + MAX_PLAN_UPDATES
+        tool_round_limit = MAX_DELEGATIONS + MAX_PLAN_UPDATES + MAX_SHARED_LOOKUPS
+        remaining_tool_rounds = tool_round_limit
         candidate: Result | None = None
 
         def publish_plan(plan: dict) -> dict:
@@ -274,6 +335,8 @@ class MainProcessImpactAnalyser:
             create_investigate_code_tool(lambda question, task_id: investigate(code, question, task_id)),
         )
         investigation_schema = [convert_to_openai_tool(definition.tool) for definition in investigators.values()]
+        shared_tools = self.runtime.shared_lookup_tools(findings)
+        shared_schema = [convert_to_openai_tool(definition.tool) for definition in shared_tools.values()]
         plan_tool = create_update_plan_tool(findings, task_agents, self.runtime.safe_text, publish_model_plan).tool
         plan_schema = [convert_to_openai_tool(plan_tool)]
 
@@ -283,10 +346,13 @@ class MainProcessImpactAnalyser:
         def can_plan() -> bool:
             return remaining_plan_updates > 0 and self.runtime.can_investigate()
 
+        def can_lookup() -> bool:
+            return self.runtime.can_investigate() and self.runtime.has_shared_lookup_budget()
+
         def ask_main(turn: MainTurn) -> dict:
             nonlocal remaining_tool_rounds, candidate
             self.runtime.check_phase("investigation")
-            if assessment is not None and not self.runtime.can_investigate():
+            if investigation is not None and not self.runtime.can_investigate():
                 raise LLMError(INVESTIGATION_CUTOFF, code="investigation_cutoff")
             transcript = turn["messages"]
             repairing = turn.get("repairing", False)
@@ -296,8 +362,10 @@ class MainProcessImpactAnalyser:
                     active_tools.extend(investigation_schema)
                 if can_plan():
                     active_tools.extend(plan_schema)
+                if can_lookup():
+                    active_tools.extend(shared_schema)
             request = transcript
-            if not repairing and (not can_delegate() or not active_tools):
+            if not repairing and (not self.runtime.can_investigate() or not active_tools):
                 request = [*transcript, {
                     "role": "system",
                     "content": "Investigation budget has been reached. Finish from existing evidence and state open gaps. "
@@ -314,10 +382,10 @@ class MainProcessImpactAnalyser:
             try:
                 if message.get("tool_calls"):
                     raise LLMError("The model returned tool calls during a response without tools.", code="illegal_tool_calls")
-                output = (parse(message.get("content")) if assessment is None else
+                output = (parse(message.get("content")) if investigation is None else
                           self.runtime.within_phase("investigation", parse, message.get("content")))
             except LLMError as exc:
-                if assessment is not None or repairing:
+                if investigation is not None or repairing:
                     raise
                 return {"repairing": True, "messages": [*transcript,
                     {"role": "assistant", "content": message.get("content") or ""},
@@ -345,6 +413,9 @@ class MainProcessImpactAnalyser:
             def invoke_investigator(name: str, arguments: dict) -> dict:
                 return self.runtime.call_tool(self.agent_id, span, investigators, name, arguments, delegation=True)
 
+            def invoke_lookup(name: str, arguments: dict) -> dict:
+                return self.runtime.call_tool(self.agent_id, span, shared_tools, name, arguments)
+
             def invoke_plan(_name: str, arguments: dict) -> dict:
                 try:
                     return plan_tool.invoke(arguments)
@@ -359,12 +430,15 @@ class MainProcessImpactAnalyser:
                     return {"error": "invalid_arguments", "issues": issues, "plan": findings["plan"]}
 
             for call in transcript[-1]["tool_calls"]:
-                if call["function"]["name"] == "update_plan":
+                name = call["function"]["name"]
+                if name == "update_plan":
                     if can_plan():
                         remaining_plan_updates -= 1
                         results.append(self.runtime.tool_message(call, invoke_plan, note_invalid=False))
                     else:
                         results.append(self.runtime.tool_message(call))
+                elif name in SHARED_LOOKUP_TOOLS:
+                    results.append(self.runtime.tool_message(call, invoke_lookup if can_lookup() else None))
                 elif can_delegate():
                     remaining_delegations -= 1
                     results.append(self.runtime.tool_message(call, invoke_investigator))
@@ -388,7 +462,7 @@ class MainProcessImpactAnalyser:
         try:
             output = graph.compile().invoke(
                 {"messages": [{"role": "system", "content": prompt}, *messages]},
-                {"recursion_limit": 2 * (MAX_DELEGATIONS + MAX_PLAN_UPDATES) + 6},
+                {"recursion_limit": 2 * tool_round_limit + 6},
             )["output"]
         except LLMError as exc:
             if candidate is None:
@@ -455,6 +529,17 @@ class MainProcessImpactAnalyser:
         if not content or not content.strip():
             raise LLMError("The model returned an empty reply.")
         return self.runtime.safe_text(content.strip(), MAX_REPLY_CHARS)
+
+    @staticmethod
+    def _parse_investigation(content: str | None) -> InvestigationHandoff:
+        payload = json_object(content)
+        try:
+            handoff = InvestigationHandoff.model_validate(payload)
+        except ValidationError:
+            raise LLMError("The model did not return the investigation handoff.", code="invalid_findings") from None
+        if has_non_english_prose(payload, verbatim_fields=VERBATIM_FINDING_FIELDS):
+            raise LLMError("Write the investigation handoff in English.", code="invalid_findings")
+        return handoff
 
     @staticmethod
     def _parse_report(content: str | None) -> Report:
@@ -524,7 +609,7 @@ class MainProcessImpactAnalyser:
             return {"task_id": task["id"], "agent": task["agent"], "question": task["question"]}
 
         show_plan("Start by checking the exemption rule and the code entry points.")
-        state["domain"] = [domain.run(state, span, assignment(0))]
+        domain.run(state, span, assignment(0))
         if demo_case:
             pages = {evidence.get("page_id") for evidence in self.runtime.evidence.values()}
             if {"DEMO-FD2", "DEMO-SETTINGS"} <= pages:

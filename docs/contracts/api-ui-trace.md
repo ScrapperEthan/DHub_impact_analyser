@@ -21,7 +21,7 @@ FastAPI 接收需求并运行 LangGraph。一个进程中的 Chat 和 Report 共
 
 | 运行状态 | 含义 |
 | --- | --- |
-| `queued` / `running` | 已接收并等待执行，或已开始准备资料、调查或收尾。Report 在首次进入英文收尾或已获英文草稿开始校验时写入 `run.finalizing`。浏览器按此显示收尾中，快照仍使用 `running` |
+| `queued` / `running` | 已接收并等待执行，或已开始准备资料、调查或收尾。在线 Report 在进入独立英文评估时写入 `run.finalizing`。浏览器按此显示收尾中，快照仍使用 `running` |
 | `succeeded` | 已交付通过校验的正式评估，适用的生成阶段完成 |
 | `partial` | 已有可用结果，包括正式报告仍有调查缺口、中文失败而保留英文评估、仅完成取证，以及离线非样例的受限结果 |
 | `failed` | 未交付可用评估或证据，或运行被中断。`error` 给出简短原因，Trace 仍可查看 |
@@ -42,7 +42,7 @@ Chat 的 HTTP 响应通过 `X-DHub-Request-ID` 返回关联 ID。提交有效 UU
 
 发送与接收按去掉首尾 Unicode 空白后的码点数计量。当前问题与每轮历史的 `user` 必须为 1–8000 字符，历史 `assistant` 为 1–12000 字符。HTTP 请求体最多 12 轮；模型上下文按从近到远取成对问答，含当前问题在内最多 32000 字符。浏览器仅选取有成功答复且长度有效的轮次，省略过长或超预算问答时显示提示。历史保留完整原文和答复。
 
-浏览器在发出 Chat 请求前保存问题、时间、ID 和状态。进行中写入会节流，终态立即尝试写入。历史加载兼容旧问答，旧单会话迁移成功写入后才移除原 key。每轮缓存最近 6 个简化计划、120 条白名单 Trace 摘要及至多 50 条证据（摘录各 500 字符）。历史中可跳转到仍有对应摘要的工具调用；实时视图提供更多内容。配额用尽或禁用存储时原记录保留，新内容在本标签页可读并提示保存状态。打开页面时遗留进行中的 Chat 显示为中断、后台结果未知。阶段 A 能恢复的范围取决于浏览器已收到并成功保存的帧。
+浏览器在发出 Chat 请求前保存问题、时间、ID 和状态。进行中写入会节流，终态立即尝试写入。历史加载兼容旧问答，旧单会话迁移成功写入后才移除原 key。每轮缓存最近 6 个简化计划、最多 120 个跨度的白名单摘要及至多 50 条证据（摘录各 500 字符）。缓存优先保留已存证据的原工具及祖先，再保存较新的跨度和安全模型诊断。配额用尽或禁用存储时原记录保留，新内容在本标签页可读并提示保存状态。打开页面时遗留进行中的 Chat 显示为中断、后台结果未知。可回放范围取决于浏览器已收到并成功保存的帧。
 
 ### 页面资源版本
 
@@ -58,12 +58,13 @@ Chat 的 HTTP 响应通过 `X-DHub-Request-ID` 返回关联 ID。提交有效 UU
 | `summary` 与 `current_support` | 一句话影响结论。`current_support` 含 `status`、`reason`、`evidence_ids`。状态为 `supported`、`partially_supported`、`change_required` 或 `unknown`，限于当次调查快照 |
 | `impact_items[]` | 每项含 `id`、`kind`、`target`、`effect`、`status`、`reason` 和 `evidence_ids`。可带 `related_item_ids` 表示影响路径，例如代码影响指向对应业务规则 |
 | `evidence[]` | 已读取的证据引用，结构见下 |
+| `investigation_findings`、`investigation_plan` | 在线调查保留的结构化发现及最新计划。每次发现含稳定 `finding_id`、角色、任务和原有证据 ID。已交付报告与降级结果均可从运行 JSON 取得这些字段 |
 | `regression_scenarios[]` | 情景、触发条件、当前预期、拟议预期和依据。可关联已有测试。证据未确定的预期留空或注明假设 |
 | `coverage` 与 `open_questions[]` | 已调查资料、不完整来源和待业务方或开发者确认的问题 |
 | `checklist_assessment` | V1 的版本化 Checklist，包含需求信息、雷达、各 Domain 的动态核查与覆盖、波及面、待澄清问题、跨团队依赖和签字项。`schema_version: 2`、`template_version: v1-dynamic-1` 使用动态分组；旧固定题目以 `schema_version: 1` 回放，V0 可缺少此对象 |
 | `canonical_assessment` | 已校验的英文评估。包含相同的 Checklist、结论、覆盖及 `normalized_requirement`。通过外层 `evidence` 解析同次运行的证据引用。未完成正式评估时省略 |
 | `investigation_status` | `complete` 表示调查阶段完成，`partial` 表示阶段受限或报告记录了调查缺口，`not_started` 表示未进入调查 |
-| `report_status` | `completed` 表示通过 Schema、语言和引用校验的正式评估，允许零条影响项。`evidence_only` 表示只保存可用证据及缺口，`failed` 表示没有正式评估或可用证据 |
+| `report_status` | `completed` 表示通过 Schema、语言和引用校验的正式评估，允许零条影响项。`evidence_only` 表示评估未完成且有证据可回放，`failed` 表示评估未完成且无可用证据。降级也保留已经取得的 Findings、计划及失败原因 |
 | `language_policy`、`explanation_locale`、`localization_status` | `english-checklist-v1` 使用固定英文 Checklist。`explanation_locale` 为实际说明语言。中文本地化成功为 `complete`，失败为 `failed` 并显示英文评估。英文交付与降级调查结果为 `not_applicable`。运行记录的 `locale` 保持提交时的语言 |
 | `report_issue`、`localization_issue` | 出现失败时记录 `phase`、`error_code` 和经过限长的 `error_summary`。详细的阶段时间与异常类别可在 Trace 查看 |
 
@@ -73,7 +74,7 @@ Chat 的 HTTP 响应通过 `X-DHub-Request-ID` 返回关联 ID。提交有效 UU
 
 动态 Checklist 的 `modules[]` 始终有七个 Domain。每个 Domain 有 `checks`、`coverage`、`check_count`（实际条数）和 `reviewed_count`（已核查条数）。`coverage` 保存范围、结论、缺口、证据、调查跨度和 `unreviewed_roles`，可在零核查项时记录实际调查。`unknown` 配合 `assessment_stage` 的 `reviewed` 或 `unassessed` 分别显示 Unverified 或 Not checked。 [动态 Checklist 规格](../specs/v1/dynamic-checklist.md)
 
-每条证据包含 `evidence_id`、`source_type`、`excerpt` 和 `tool_span_id`。证据 ID 在运行内唯一，`tool_span_id` 指向实际返回该证据的工具调用。由显式任务派单收集的证据还带有 `task_id`。来源定位如下。
+每条证据包含 `evidence_id`、`source_type`、`excerpt` 和 `tool_span_id`。证据 ID 在运行内唯一，`tool_span_id` 指向首次登记该证据的工具调用。新记录另有首次取证的 `agent` 和来源窗口截断信息。由显式任务派单收集的证据带有 `task_id`。来源定位如下。
 
 | 来源类型 | 定位字段 |
 | --- | --- |
@@ -82,7 +83,7 @@ Chat 的 HTTP 响应通过 `X-DHub-Request-ID` 返回关联 ID。提交有效 UU
 
 后端检查证据 ID、读取来源和快照一致性，并保留足够上下文供人核对。前端在链接不可用时仍展示可复制的版本、章节或行号定位。
 
-原文工具与证据条目使用同一读取窗口。有脱敏时使用等长掩码并标记 `redacted`。代码证据字段中的字符偏移从 0 开始，终点为开区间。Main 收到的证据预览另以 `excerpt_truncated` 标记。重复读取可复用证据 ID，证据的 `tool_span_id` 和 `task_id` 保留首次登记的来源，后续任务可在各自的 `plan.tasks[].evidence_ids` 引用同一条证据。
+原文工具与证据条目使用同一读取窗口。有脱敏时使用等长掩码并标记 `redacted`。代码证据字段中的字符偏移从 0 开始，终点为开区间。Agent 交接只带证据索引，原文窗口通过 `read_evidence` 按需读取。重复读取及复读复用原证据 ID、`tool_span_id` 和 `task_id`，后续任务可在自己的 `plan.tasks[].evidence_ids` 引用同一证据。 [证据工具和续读](expected-tools.md#13-共享-findings-与-evidence)
 
 ## Trace 事件
 
@@ -116,11 +117,15 @@ Chat 的 HTTP 响应通过 `X-DHub-Request-ID` 返回关联 ID。提交有效 UU
 }
 ```
 
-Trace 的可见内容限于执行事实和获准展示的业务摘要。服务端在保存事件前过滤凭证、敏感参数和长原文，前端按文本安全显示。工具尚在运行时可看到开始事件，工具失败时同一行显示失败原因。前端按 `seq` 去重并用 `span_id` 合并开始和结束事件。
+Trace 的可见内容限于执行事实和获准展示的业务摘要。服务端在保存事件前过滤凭证、敏感参数和长原文，前端按文本显示。前端按 `seq` 去重，用 `span_id` 合并开始和结束事件，以 `parent_span_id` 嵌套子跨度。先到的子项在父项到达时归位，缺父项时可在根层查看。手动折叠优先于默认状态，证据跳转可展开祖先并把键盘焦点移到原工具。
 
-`llm.finished` 是单条模型往返事件。`phase` 标识 `normalization`、`investigation`、`report` 或 `localization`，`parent_span_id` 关联当前 Agent 调用，显式任务另带 `task_id`。`input_summary` 记录运行内 `call` 序号、操作、调用前阶段及总预算、实际 `timeout_ms` 和可用调用计数。`output_summary` 记录调用后预算、模型返回的工具调用数和 `usage`，不可用值为 `null`。`elapsed_ms` 是客户端往返耗时。`phase.issue` 记录实际阶段（含 `preparation`）、异常类型、剩余预算和分类错误，涵盖格式、语言、受保护值、非法工具调用、截断、网关及单次、阶段、全局超时。诊断排除完整提示词、模型输出和原始网关响应正文。分析事件按 SQLite 游标回放，聊天事件随当轮请求发送。
+`llm.finished` 是单条模型往返事件。`phase` 标识 `normalization`、`investigation`、`report` 或 `localization`，`parent_span_id` 关联当前 Agent 调用，显式任务另带 `task_id`。`input_summary` 记录 `call`、`operation`、`provider`、`model`、`output_token_limit`、调用前阶段及总预算、实际 `timeout_ms` 和可用调用计数。`output_summary` 记录调用后预算、工具调用数、`usage` 和安全的 `finish_reason`、`incomplete_reason`。网关明确提供时另有 `http_status`、`gateway_code` 或 `gateway_parameter`。`usage` 的 `input`、`output`、`total`、`reasoning` 只记录网关实际提供的值，整体未提供时为 `null`。`elapsed_ms` 是客户端往返耗时。Trace 按父跨度归组，模型调用详情默认折叠。分析事件由 SQLite 回放，聊天事件随本轮发送并按白名单缓存。
+
+`phase.issue` 记录实际阶段（含 `preparation`）、操作、异常类型、剩余预算和分类错误。已知输出耗尽为 `output_token_limit`，明确上下文超限为 `context_limit`，只有兼容 `length` 且缺少支持输出耗尽的用量时为 `ambiguous_token_limit`。网关明确拒绝额度时为 `output_limit_rejected`。旧 `token_limit` 事件按保存内容回放。诊断只使用安全元数据和固定错误说明。
 
 重复读取的 `tool.finished.output_summary` 带 `cache_hit: true`、`original_tool_span_id` 和复用的 `evidence_ids`。工具调用轨迹仍可逐次查看。
+
+证据复读使用独立的 `tool.started` / `tool.finished` 对，带 `lookup: true`、阶段和适用的 `task_id`。`output_summary` 记录 `evidence_ids`、`original_tool_span_id`、返回字符数及截断/续读状态。Evidence 链接继续指向首次取证。
 
 CodeGraph 查询与续读用 `result_ref` 关联 Trace。Trace 记录来源名称、返回量、捕获量、续读状态、截断和警告数量。原始查询、图正文、provider 警告文本和可续读的 `result_id` 留在调查工具调用中。`retrieval_coverage` 将实际搜索和图状态传给 Main。
 

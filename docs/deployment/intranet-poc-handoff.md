@@ -115,6 +115,8 @@ data_mode: project
 confluence_manifest: data/confluence/manifest.json
 repositories_file: data/repositories.json
 codegraph_adapter: intranet_codegraph:create_adapter
+llm:
+  max_tokens: 32768
 ```
 
 每次分析或聊天都会调用一次工厂并读取索引信息。快照中的 `codegraph_reason` 区分以下情况，`codegraph_error` 给出简短原因，服务端日志保留完整异常。
@@ -131,6 +133,14 @@ codegraph_adapter: intranet_codegraph:create_adapter
 | `codegraph_stale`（`codegraph_status` 为 `stale`） | 索引 SHA 与固定提交不同 |
 
 如目标清单或适配器位置不同，填实际路径与工厂。同名变量以进程环境优先于 `.env`。应用配置优先读取这些环境变量，再读取站点 YAML 和内置 YAML。模型设置中 `DHUB_LLM_*` 优先于相应的 `LLM_*`。相对路径以 DHub 项目根为基准，仓库 JSON 内的路径以该 JSON 所在目录为基准。
+
+### 模型输出额度
+
+`DHUB_LLM_MAX_TOKENS` 和 `LLM_MAX_TOKENS` 控制所有在线调用的单次输出上限，包括调查、Chat、英文评估和本地化。核实模型的 max output、context window 及 Reasoning 计量。两个内置适配器分别发送 `max_tokens` 与 `max_output_tokens`。如果内网另有协议适配，核对该适配器发送字段、实际限额和 usage。
+
+部署默认值为 32768。检查进程环境、`.env` 和站点 YAML，把实际生效的旧 `6000` 修改为 `32768`，或移除同层和下层的旧覆盖以使用默认值。`DHUB_LLM_MAX_TOKENS` 优先于 `LLM_MAX_TOKENS`，二者优先于 YAML。网关拒绝该额度时，依据其支持范围设置明确的合法值，记录实际发送值和拒绝原因。 [额度优先级](../../dhub/config/README.md#模型设置)
+
+重启后用原跨渠道频控需求比较有效的 6000 与 32768。在同一资料快照与模型条件下运行英文和中文版本。保存部署 Git SHA、`run_id`、provider/model、请求额度、各次 `llm.finished` 中的 input/output/total/reasoning、结束原因和阶段耗时。网关未给出的项标记不可用。记录 Canonical Assessment、中文终稿状态和关键证据，并由业务及开发核对。 [DHUB-005 内网验收](../ledger/2026-12-08-output-token-limit-evidence-handoff.md#6-验收实施者回填实际结果)
 
 ## 跑一次完整 PoC 并记录结果
 

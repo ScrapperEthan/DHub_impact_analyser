@@ -28,6 +28,10 @@ FastAPI 启动时调用 `Settings.from_env()` 读取应用配置。优先级从�
 
 ## 模型设置
 
-[model.py](model.py) 定义 `LLMConfig`。`openai_chat` 需要 `BASE_URL` 和 `MODEL`。`local_responses` 需要 `MODEL`，地址默认 `http://127.0.0.1:4141/v1`。根据实际网关填写 `API_KEY`、`REASONING_EFFORT` 和 `MAX_TOKENS`。单次模型请求的 `TIMEOUT` 默认为 60 秒，范围为大于 0 至 600 秒，实际超时同时受当前阶段截止限制。网关协议和远程 Responses 的连接条件见 [模型适配器](../llm/README.md)。
+[model.py](model.py) 定义 `LLMConfig`。`openai_chat` 需要 `BASE_URL` 和 `MODEL`。`local_responses` 需要 `MODEL`，地址默认 `http://127.0.0.1:4141/v1`。按网关填写 `API_KEY` 和 `REASONING_EFFORT`。单次模型请求的 `TIMEOUT` 默认为 60 秒，范围为大于 0 至 600 秒，实际超时同时受当前阶段截止限制。 [模型适配器](../llm/README.md)
+
+`LLM_MAX_TOKENS` 是所有在线模型请求共用的单次输出上限，默认 **32768**。调查、Chat、英文评估和中文本地化都会发送此值。输入窗口与运行时限由各自的配置和模型能力决定。推理 Token 是否计入输出，以网关实际计量为准。
+
+生效顺序为 `DHUB_LLM_MAX_TOKENS` → `LLM_MAX_TOKENS` → 站点 YAML `llm.max_tokens` → `LLMConfig` 默认。缺省和空值继续读取下一层，选中的值必须是正整数。旧部署中显式设置的 `6000` 仍然生效。部署时核实模型支持的输出额度和上下文窗口。 [更新内网输出额度](../../docs/deployment/intranet-poc-handoff.md#模型输出额度)
 
 新增设置时更新 [读取逻辑](settings.py)、[默认值](settings.yaml) 和示例，并验证进程和站点的覆盖关系。`DHUB_CODE_READ_MAX_CHARS` 会在启动时载入；`read_file` 的工具 Schema 在每次运行注册时按该值生成，配置变更后重启服务即可生效，不支持运行中热更新。凭证从部署环境注入。 [内网配置](../../docs/deployment/intranet-poc-handoff.md)

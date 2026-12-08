@@ -99,3 +99,28 @@ test("current revisions merge with sessions saved by another tab and unreadable 
   assert.equal(history.save({ id: "A", turns: [] }), true);
   assert.deepEqual(history.read().map(item => item.id), ["B", "A"]);
 });
+
+test("bounded trace replay keeps the original evidence branch and safe model diagnostics", () => {
+  const local = new Storage();
+  const history = new ChatHistory(() => local, () => new Storage());
+  history.save({ id: "fixture", turns: [{ id: "turn", sent_at: "2026-12-08T00:00:00Z", user: "Question", status: "succeeded",
+    assistant: "Reply", plans: [],
+    evidence: [{ evidence_id: "E1", tool_span_id: "origin", excerpt: "Source" }], trace: [
+      {type: "agent.finished", span_id: "root", parent_span_id: "chat"},
+      {type: "agent.finished", span_id: "task", parent_span_id: "root"},
+      {type: "tool.finished", span_id: "origin", parent_span_id: "task", output_summary: {evidence_ids: ["E1"]}},
+      ...Array.from({length: 140}, (_, i) => ({type: "tool.finished", span_id: `tool-${i}`, parent_span_id: "task"})),
+      {type: "llm.finished", span_id: "model", parent_span_id: "task", input_summary: {
+        provider: "openai_chat", output_token_limit: 32768, raw: "private model prompt",
+      }, output_summary: { usage: {output: 6000, reasoning: 42}, finish_reason: "length", response: "private output" }},
+    ] }] });
+  const raw = local.getItem(SESSION_KEY);
+  assert.ok(!raw.includes("private model prompt") && !raw.includes("private output"));
+  const trace = JSON.parse(raw)[0].turns[0].trace;
+  assert.equal(trace.length, 120);
+  const spans = new Map(trace.map(event => [event.span_id, event]));
+  assert.equal(spans.get("origin").parent_span_id, "task");
+  assert.equal(spans.get("task").parent_span_id, "root");
+  assert.equal(spans.get("model").input_summary.output_token_limit, 32768);
+  assert.deepEqual(spans.get("model").output_summary.usage, {output: 6000, reasoning: 42});
+});

@@ -68,17 +68,62 @@ function storageCode(error) {
 
 const capText = (value, limit) => typeof value === "string" ? [...value].slice(0, limit).join("") : "";
 
-function compactTurn(turn) {
-  const trace = turn.trace.slice(-120).map(event => ({
+function traceSummary(event) {
+  const output = event.output_summary ?? {};
+  const summary = {
     type: event.type, span_id: event.span_id, parent_span_id: event.parent_span_id, agent_id: event.agent_id,
     stage: capText(event.stage, 80), tool_name: capText(event.tool_name, 80), status: event.status,
     phase: event.phase, at: event.at, elapsed_ms: event.elapsed_ms, error_code: event.error_code,
     error_summary: capText(event.error_summary, 240),
     output_summary: {
-      evidence_ids: event.output_summary?.evidence_ids?.slice(0, 50),
-      cache_hit: event.output_summary?.cache_hit,
+      evidence_ids: output.evidence_ids?.slice(0, 50), cache_hit: output.cache_hit,
+      original_tool_span_id: output.original_tool_span_id, operation: capText(output.operation, 80) || undefined,
     },
-  }));
+  };
+  if (event.type === "llm.finished") {
+    const input = event.input_summary ?? {};
+    summary.input_summary = {
+      operation: capText(input.operation, 80), provider: capText(input.provider, 80), model: capText(input.model, 180),
+      output_token_limit: Number.isSafeInteger(input.output_token_limit) ? input.output_token_limit : null,
+    };
+    const counts = Object.fromEntries(["input", "output", "total", "reasoning"]
+      .filter(key => Number.isSafeInteger(output.usage?.[key])).map(key => [key, output.usage[key]]));
+    Object.assign(summary.output_summary, {
+      usage: counts, finish_reason: capText(output.finish_reason, 64), incomplete_reason: capText(output.incomplete_reason, 64),
+      gateway_code: capText(output.gateway_code, 64), gateway_parameter: capText(output.gateway_parameter, 64),
+      http_status: Number.isInteger(output.http_status) ? output.http_status : null,
+      remaining_total_ms: Number.isFinite(output.remaining_total_ms) ? output.remaining_total_ms : null,
+      remaining_phase_ms: Number.isFinite(output.remaining_phase_ms) ? output.remaining_phase_ms : null,
+    });
+  }
+  return summary;
+}
+
+function compactTrace(events, evidence) {
+  const bySpan = new Map();
+  for (const event of events) {
+    const previous = bySpan.get(event.span_id);
+    const started = event.type.endsWith(".started");
+    if (previous && started && !previous.type.endsWith(".started")) {
+      bySpan.set(event.span_id, { ...event, ...previous, at: event.at ?? previous.at });
+    } else {
+      bySpan.set(event.span_id, { ...previous, ...event, at: previous?.at ?? event.at });
+    }
+  }
+  const keep = new Set();
+  function keepBranch(id) {
+    while (keep.size < 120 && bySpan.has(id) && !keep.has(id)) {
+      keep.add(id);
+      id = bySpan.get(id).parent_span_id;
+    }
+  }
+  for (const entry of evidence.slice(0, 50)) keepBranch(entry.tool_span_id);
+  for (const id of [...bySpan.keys()].reverse()) keepBranch(id);
+  return [...bySpan.values()].filter(event => keep.has(event.span_id)).map(traceSummary);
+}
+
+function compactTurn(turn) {
+  const trace = compactTrace(turn.trace, turn.evidence);
   const plans = turn.plans.slice(-6).map(plan => ({
     version: plan.version, goal: capText(plan.goal, 200), reason: capText(plan.reason, 160),
     tasks: plan.tasks.slice(0, 20).map(task => ({

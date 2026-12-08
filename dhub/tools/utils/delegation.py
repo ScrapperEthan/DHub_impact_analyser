@@ -39,6 +39,7 @@ def run_investigation(
         return {"error": "task_id_required", "message": "Include the task ID from the current plan.", "plan": plan}
 
     source_start = len(runtime.source_span_ids)
+    notes_start = len(runtime.limits)
     # Chat can keep its original transcript. A self-contained English assignment
     # supplies the investigation request when the latest message is in another language.
     investigation = (
@@ -46,22 +47,16 @@ def run_investigation(
         if has_non_latin_letters(findings["requirement"], allow_code_references=True) else findings
     )
     try:
-        finding = investigator.run(investigation, span, assignment)
+        raw = investigator.run(investigation, span, assignment)
     finally:
         if plan is not None:
             plan = publish_plan(plan)
-    findings[investigator.agent_id].append(finding)
-    evidence = runtime.evidence_since(source_start)
+    finding = runtime.record_finding(findings, investigator.agent_id, assignment, raw, source_start=source_start)
+    ids = runtime.evidence_ids_since(source_start) + finding["evidence_ids"]
     return {
         "findings": finding,
-        "evidence": [
-            {
-                **entry, "excerpt": entry["excerpt"][:1200],
-                **({"excerpt_truncated": True} if len(entry["excerpt"]) > 1200 else {}),
-            }
-            for entry in evidence
-        ],
-        "limitations": runtime.limits,
-        "investigation_span_ids": runtime.source_span_ids[source_start:],
+        "evidence_index": runtime.evidence_index(ids),
+        "limitations": runtime.limits[notes_start:],
+        "investigation_span_ids": finding["investigation_span_ids"],
         **({"task_id": task_id, "plan": plan} if plan is not None else {}),
     }

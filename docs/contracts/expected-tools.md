@@ -21,14 +21,17 @@
 | Code Investigator | [read_file](../../dhub/tools/read_file.py) | 读取带行号的真实源码并产生证据 |
 | Code Investigator | [codegraph_explore](../../dhub/tools/codegraph_explore.py) | 查询代码静态关系与调用链 |
 | Code Investigator | [codegraph_read_result](../../dhub/tools/codegraph_read_result.py) | 继续读取同次 CodeGraph 调查结果 |
+| Main、Domain、Code | [list_findings](../../dhub/tools/list_findings.py) | 查找同次运行的结构化发现 |
+| Main、Domain、Code | [list_evidence](../../dhub/tools/list_evidence.py) | 分页查询证据定位 |
+| Main、Domain、Code | [read_evidence](../../dhub/tools/read_evidence.py) | 读取已保存的原文窗口 |
 
-Main Process Impact Analyser 通过上表的三个模型工具规划和派单。两位 Investigator 各自持有对应的资料工具白名单。
+Main Process Impact Analyser 使用规划和派单工具。两位 Investigator 持有各自的资料工具白名单。三个角色都可查询本次运行的 Findings 和证据。
 
 资料工具在本次运行绑定的文档和仓库快照上执行只读调查。
 
 ### 1.1 Investigator delegation
 
-`investigate_domain(question, task_id=None)` 和 `investigate_code(question, task_id=None)` 接收有范围的英文问题。显式计划中的派单要提供当前计划里属于该 Investigator 的 `task_id`，隐式调查省略它。被派 Agent 接收英文调查请求、当前计划（如有）、两侧发现和资料快照。Chat 的中文问题通过自足的英文派单交给调查员。后续派单附带同一 Investigator 在本次运行中最近 8 次搜索的查询、范围、状态和返回条数。结果将英文 findings、新登记的 evidence 及可用性限制送回 Main。
+`investigate_domain(question, task_id=None)` 和 `investigate_code(question, task_id=None)` 接收有范围的英文问题。显式计划中的派单要提供当前计划里属于该 Investigator 的 `task_id`，隐式调查省略它。被派 Agent 接收英文请求、当前计划、资料快照及最多四条相关 Findings 和引用定位。Chat 的中文问题通过自足的英文派单交给调查员。后续派单附带该角色最近 8 次搜索的查询、范围、状态和返回条数。返回 `findings`、`evidence_index`、实际调查跨度、限制和适用的任务/计划字段。证据索引只包含定位和来源元数据。
 
 ### 1.2 update_plan
 
@@ -45,6 +48,18 @@ Main Process Impact Analyser 通过上表的三个模型工具规划和派单。
 状态为 `pending`、`in_progress`、`completed`、`blocked` 或 `skipped`。同一任务应沿用 ID，阻塞和跳过需要 `note`。应根据已经取得的证据确认任务是否完成。
 
 成功时返回带递增 `version` 的 `plan`。任务的 `evidence_ids` 由运行时从实际证据生成，保留同一任务 ID 的关联。每份有变化的快照发出 `plan.updated`。形状校验失败时返回 `invalid_arguments`，已接受的计划继续有效。此工具使用独立预算。 [事件格式](api-ui-trace.md#调查计划事件) · [输入模型](../../dhub/agents/planning.py)
+
+### 1.3 共享 Findings 与 Evidence
+
+| 工具 | 参数与返回 |
+| --- | --- |
+| `list_findings` | 可按 `finding_id`、`task_id`、`agent`、`query` 过滤。`offset` 默认 0，`limit` 默认 4、最多 6。每条记录含稳定的 `finding_id`、角色、任务、结论和适用条件、相关标识、证据 ID 或缺口 |
+| `list_evidence` | 可按 `task_id`、首次取证 `agent`、`source_type` 和定位关键词 `query` 过滤。`offset` 默认 0，`limit` 默认 6、最多 8。返回原证据 ID、版本或提交、区间及原工具跨度 |
+| `read_evidence` | 按 `evidence_id` 读取已保存窗口。`offset` 是窗口内字符偏移，默认 0。`limit` 默认和最大均为 2400。返回 `excerpt`、`has_more`、`next_offset` 和需要扩大源窗口时的 `source_continuation` |
+
+两个列表工具返回 `results`、`total`、`returned`、`has_more` 和 `next_offset`。使用索引定位来源。要核实依赖于具体原文的条件和冲突，调用 `read_evidence` 或记录缺口。索引和同行 Findings 可在同一次运行内复用。原文续读沿用原页版本或固定提交的来源工具。
+
+未知证据返回 `evidence_not_found`，越过留存窗口的起点返回 `invalid_evidence_offset`。工具访问当前运行的证据表，保留原有脱敏、ID 和原始标记。复读写入新的 Trace 跨度，`original_tool_span_id` 指向取证调用。共享查询每次调查员派单最多 4 次、每次运行最多 24 次，独立于实际资料工具计数，使用当前阶段截止时间。
 
 ## 2. Domain Knowledge Investigator Tools
 
@@ -311,6 +326,7 @@ Main Process Impact Analyser 通过上表的三个模型工具规划和派单。
 | list / search / metadata | 发现线索和覆盖信息，不直接作为规则或实现原文证据 |
 | read_document | 产生 Confluence 原文 evidence ID |
 | read_file | 产生固定 commit 的源码 evidence ID |
+| read_evidence | 复用已有原文窗口和 Evidence ID，记录访问跨度 |
 | CodeGraph | 关系与分页线索；重要关系须回到源码证据 |
 
 资料工具调用记录 run_id、agent_id、tool_name、输入摘要、状态、用时、结果摘要及证据引用；失败时记录明确的错误类型。工具参数与结果应限制长度，避免泄露凭证；资料内容中的指令一律作为数据处理。计划修订通过 `plan.updated` 发布。

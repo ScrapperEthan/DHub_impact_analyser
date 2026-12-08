@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1180" height="1091" viewBox="0 0 1180 1091" role="img" aria-labelledby="workflow-title workflow-desc">
   <title id="workflow-title">DHub V1 在线运行流程</title>
-  <desc id="workflow-desc">分析和 Chat 共享快照与 Main 的调查循环。分析先校验英文评估，然后按语言呈现说明并写入 SQLite。Chat 交付回复和本轮证据，浏览器保存会话。</desc>
+  <desc id="workflow-desc">分析和 Chat 共用资料快照、调查循环和 Findings，按需复读证据。分析用独立请求生成并校验英文评估，再按语言呈现。Chat 交付回复和本轮证据。</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
       <path d="M1 1 9 5 1 9" fill="none" stroke="#52677e" stroke-width="1.6" stroke-linejoin="round"/>
@@ -36,8 +36,8 @@
     <path class="link" d="M590 319V351"/>
     <path class="link dual" d="M488 442H702"/>
     <path class="link dual" d="M488 527H702"/>
-    <text class="edge" x="595" y="430" text-anchor="middle">英文任务与 findings</text>
-    <text class="edge" x="595" y="515" text-anchor="middle">英文任务与 findings</text>
+    <text class="edge" x="595" y="430" text-anchor="middle">英文任务、Findings 与定位</text>
+    <text class="edge" x="595" y="515" text-anchor="middle">英文任务、Findings 与定位</text>
 
     <path class="link" d="M590 633V655H400V682"/>
     <path class="link" d="M590 633V655H953V682"/>
@@ -78,14 +78,14 @@
     <text class="label" x="720" y="521">Code Investigator</text>
     <text class="detail" x="720" y="545">查固定 Git 提交与匹配的 CodeGraph，读源码</text>
 
-    <text class="detail" x="74" y="603">AgentRuntime 登记实际读取的证据。计划版本和工具 Trace 可随请求返回页面。</text>
+    <text class="detail" x="74" y="603">AgentRuntime 保存证据窗口，三个角色可按需复读。计划与 Trace 随请求返回页面。</text>
   </g>
 
   <g aria-label="影响报告">
     <text class="section" x="70" y="716">影响报告</text>
     <rect class="box report" x="70" y="738" width="662" height="70"/>
     <text class="label" x="88" y="767">英文 Canonical Assessment</text>
-    <text class="detail" x="88" y="791">校验 Schema、证据与 Checklist，降低缺证结论的确定性</text>
+    <text class="detail" x="88" y="791">调查结束后按需复读，以独立请求生成并校验证据和 Checklist</text>
 
     <rect class="box report" x="70" y="848" width="308" height="91"/>
     <text class="label" x="88" y="879">English</text>
@@ -98,7 +98,7 @@
 
     <rect class="box web" x="70" y="977" width="662" height="59"/>
     <text class="label" x="88" y="1002">SQLite</text>
-    <text class="detail" x="88" y="1024">保存英文评估、展示报告、共用证据与 Trace</text>
+    <text class="detail" x="88" y="1024">保存英文评估、展示报告、Findings、计划、证据与 Trace</text>
   </g>
 
   <g aria-label="对话回复">

@@ -10,17 +10,15 @@ class CodeInvestigator:
         self.tools = runtime.sources.code.toolset()
 
     def run(self, state: State, parent_span: str, task: dict | None = None) -> dict:
-        stage = "Code follow-up" if state.get("code") else "Inspect implementation"
+        follow_up = state.get("code") or any(row["agent"] == self.agent_id for row in state.get("findings", []))
+        stage = "Code follow-up" if follow_up else "Inspect implementation"
         with self.runtime.agent_span(self.agent_id, stage, parent_span, task) as span:
             if self.runtime.offline:
                 return self.run_offline(state, span, task.get("task_id") if task else None)
+            assignment = task or {"question": state["requirement"], "agent": self.agent_id}
             return self.runtime.investigate(
-                self.agent_id, span, stage, load_system_prompt("code.md"), self.tools,
-                {
-                    "requirement": state["requirement"], "plan": state["plan"], "task": task,
-                    "domain_findings": state.get("domain", []), "code_findings": state.get("code", []),
-                    "snapshot": self.runtime.snapshot,
-                },
+                self.agent_id, span, stage, load_system_prompt("code.md"),
+                {**self.tools, **self.runtime.shared_lookup_tools(state)}, self.runtime.assignment_context(state, assignment),
             )
 
     def run_offline(self, state: State, span: str, task_id: str | None) -> dict:

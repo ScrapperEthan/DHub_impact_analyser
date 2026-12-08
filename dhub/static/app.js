@@ -140,7 +140,7 @@ function renderRun(run) {
     return;
   }
 
-  const locale = englishChecklist ? "en" : (run.locale || uiLocale);
+  const locale = incomplete ? uiLocale : englishChecklist ? "en" : (run.locale || uiLocale);
   const noticeLocale = report.report_status || report.localization_status === "failed" ? uiLocale : null;
   const signature = JSON.stringify([locale, noticeLocale, report, snapshot.source_snapshot]);
   if (signature === run.reportSignature) return;

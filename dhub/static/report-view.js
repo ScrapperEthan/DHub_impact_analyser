@@ -389,6 +389,21 @@ function createReportView(report, sourceSnapshot, rawRequirement, locale, { open
   if (!assessment && report.open_questions?.length) {
     section(summary, "Open Questions").append(reportList(report.open_questions, locale, explanationLocale));
   }
+  if (incomplete && report.investigation_findings?.length) {
+    const group = section(summary, "Investigation Findings");
+    for (const finding of report.investigation_findings) {
+      const { finding_id, agent, task_id, question, evidence_ids, investigation_span_ids, ...fields } = finding;
+      const item = element("details", "result-item");
+      item.append(element("summary", "", [finding_id, tr(label(roles, agent), locale), task_id].filter(Boolean).join(" · ")));
+      const body = element("div");
+      body.lang = "en";
+      if (question) body.append(element("p", "text-block", question));
+      body.append(reportList(fields, "en"));
+      item.append(body);
+      linkEvidence(item, evidence_ids);
+      group.append(item);
+    }
+  }
   if (entries.size) {
     const list = element("div", "result-list");
     for (const { details } of entries.values()) list.append(details);

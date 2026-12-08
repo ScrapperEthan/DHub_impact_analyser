@@ -43,5 +43,5 @@ def document_evidence(result: dict) -> dict | None:
         section += f" · Character offset {result['offset']}"
     return {
         **fields, "source_type": "confluence", "section": section, "excerpt": result["content"],
-        **{key: result[key] for key in ("section_id", "start_line", "end_line", "offset", "end_offset")},
+        **{key: result[key] for key in ("section_id", "start_line", "end_line", "offset", "end_offset", "truncated", "next_offset")},
     }

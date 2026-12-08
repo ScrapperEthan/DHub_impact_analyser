@@ -6,7 +6,7 @@ import httpx
 
 from ..config.model import LLMConfig
 from .http import model_endpoint, post_json
-from .types import ChatResult, LLMError
+from .types import LIMIT_CODES, ChatResult, LLMError
 
 
 class OpenAIChat:
@@ -23,9 +23,8 @@ class OpenAIChat:
             "messages": [{key: value for key, value in msg.items() if not key.startswith("_")} for msg in messages],
             "temperature": temperature,
             "stream": False,
+            "max_tokens": self.config.max_tokens,
         }
-        if self.config.max_tokens is not None:
-            payload["max_tokens"] = self.config.max_tokens
         if self.config.reasoning_effort:
             payload["reasoning_effort"] = self.config.reasoning_effort
         if tools:
@@ -34,10 +33,12 @@ class OpenAIChat:
             data = post_json(client, self.endpoint, self.config.api_key, payload)
         usage = data.get("usage")
         usage = usage if isinstance(usage, dict) else {}
+        reason = None
         try:
             choice = data["choices"][0]
-            if choice.get("finish_reason") == "length":
-                return ChatResult({"role": "assistant", "content": None}, usage, truncated=True)
+            reason = choice.get("finish_reason")
+            if isinstance(reason, str) and (reason == "length" or reason in LIMIT_CODES):
+                return ChatResult({"role": "assistant", "content": None}, usage, truncated=True, finish_reason=reason)
             raw = choice["message"]
             content = raw.get("content")
             calls = raw.get("tool_calls") or []
@@ -61,6 +62,9 @@ class OpenAIChat:
                         "function": {"name": name, "arguments": arguments},
                     })
                 message["tool_calls"] = normalized
-            return ChatResult(message, usage)
+            return ChatResult(message, usage, finish_reason=reason)
         except (AttributeError, IndexError, KeyError, TypeError, ValueError):
-            raise LLMError("The model gateway returned an invalid Chat Completions response.", code="gateway_protocol") from None
+            raise LLMError(
+                "The model gateway returned an invalid Chat Completions response.", code="gateway_protocol",
+                usage=usage, diagnostics={"finish_reason": reason},
+            ) from None

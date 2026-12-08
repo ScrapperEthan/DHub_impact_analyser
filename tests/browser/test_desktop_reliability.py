@@ -1,4 +1,4 @@
-"""DHUB-004 desktop acceptance through Chrome, real loopback HTTP, and synthetic sources."""
+"""Desktop acceptance through Chrome, real loopback HTTP, and synthetic sources."""
 
 import json
 import os
@@ -463,7 +463,8 @@ class DesktopReliability(unittest.TestCase):
             expect(self.page.locator(".plan-progress")).to_contain_text(f'v{last_plan["plan"]["version"]}')
             expect(self.page.locator("#notice")).to_be_hidden()
             self.assertEqual(stream_requests, [0, events[first_plan - 1]["seq"], events[first_plan + 1]["seq"]])
-            ids = {event["span_id"] for event in events if event["type"].startswith(("agent.", "tool.")) or event["type"] == "phase.issue"}
+            ids = {event["span_id"] for event in events
+                   if event["type"].startswith(("agent.", "tool.")) or event["type"] in {"phase.issue", "llm.finished"}}
             expect(self.page.locator("#trace .trace-row")).to_have_count(len(ids))
             self.assertFalse(self.js_errors)
 
@@ -523,6 +524,7 @@ class DesktopReliability(unittest.TestCase):
             (ChatGateway, "zh-CN", "completed"),
             (LocalizationFailureGateway, "zh-CN", "completed"),
             (EvidenceOnlyGateway, "en", "evidence_only"),
+            (EvidenceOnlyGateway, "zh-CN", "evidence_only"),
         ):
             with self.subTest(gateway=gateway_type.__name__, locale=locale), gateway_type() as gateway:
                 cfg = LLMConfig(provider="openai_chat", base_url="http://localhost/v1",
@@ -545,8 +547,10 @@ class DesktopReliability(unittest.TestCase):
                     evidence = self.page.locator("#report .evidence-item").first
                     expect(evidence).to_be_visible()
                     evidence.locator("summary").click()
-                    evidence.get_by_role("button", name="View Tool Call").click()
-                    expect(self.page.locator("#trace .trace-highlight")).to_be_visible()
+                    evidence.locator(".evidence-actions button").click()
+                    trace_target = self.page.locator("#trace .trace-highlight")
+                    expect(trace_target).to_be_visible()
+                    expect(trace_target.locator(":scope > summary")).to_be_focused()
                     run = self.page.request.get(self.url + "/api/runs/" + run_id).json()
                     self.assertEqual(run["report"]["report_status"], expected)
                     if gateway_type is LocalizationFailureGateway:
@@ -555,7 +559,10 @@ class DesktopReliability(unittest.TestCase):
                         expect(self.page.locator("#report")).to_contain_text("Gateway-generated impact report")
                         self.screenshot("report-chinese-fallback.png")
                     elif expected == "evidence_only":
-                        expect(self.page.locator("#report-title")).to_have_text("Investigation Result")
+                        expect(self.page.locator("#report-title")).to_have_text("调查结果" if locale == "zh-CN" else "Investigation Result")
+                        if locale == "zh-CN":
+                            expect(self.page.locator("#report")).to_contain_text("需求与当前支持情况")
+                            expect(self.page.locator("#report")).to_contain_text("调查发现")
                         expect(self.page.locator(".checklist-coverage")).to_have_count(0)
                     else:
                         self.assertEqual(run["report"]["canonical_assessment"]["normalized_requirement"], DEMO_REQUIREMENT)
@@ -568,3 +575,121 @@ class DesktopReliability(unittest.TestCase):
                     self.assertEqual(gateway.errors, [])
                     self.assert_no_overflow()
         self.assertFalse(self.js_errors)
+
+    def test_report_trace_collapses_real_subtree_and_restores_evidence_focus_after_replay(self):
+        with self.serve():
+            self.goto()
+            run_id = self.create_report().json()["run_id"]
+            expect(self.page.locator("#run-status")).to_have_text("Completed")
+            domain = self.page.locator('#trace .role-domain[data-kind="agent"]').first
+            tools = domain.locator(':scope > .trace-children > [data-kind="tool"]')
+            expect(tools).to_have_count(4)
+            self.assertFalse(domain.evaluate("el => el.open"))
+            expect(tools.first).to_be_hidden()
+            domain.locator(":scope > summary").click()
+            for row in tools.all():
+                expect(row).to_be_visible()
+            domain.locator(":scope > summary").click()
+            expect(tools.last).to_be_hidden()
+            self.page.locator("#ui-locale").select_option("zh-CN")
+            expect(domain.locator(":scope > summary")).to_contain_text("核对业务规则")
+            expect(tools.first).to_be_hidden()
+            self.page.reload()
+            expect(self.page.locator("#run-id")).to_contain_text(run_id)
+            expect(tools).to_have_count(4)
+            evidence = self.page.locator("#report .evidence-item").first
+            evidence.locator(":scope > summary").click()
+            evidence.locator(".evidence-actions button").click()
+            target = domain.locator(".trace-highlight")
+            expect(target.locator(":scope > summary")).to_contain_text("read_document")
+            expect(target.locator(":scope > summary")).to_be_focused()
+            self.assertTrue(target.evaluate("el => { for (let n = el; n; n = n.parentElement.closest('details')) "
+                                            "if (!n.open) return false; return true; }"))
+            self.assert_no_overflow()
+            self.assertFalse(self.js_errors)
+            self.screenshot("report-trace-tree.png")
+
+    def test_live_trace_reparents_children_and_keeps_manual_state(self):
+        with self.serve():
+            self.goto()
+            self.page.evaluate("""() => {
+              const host = document.createElement('section');
+              host.id = 'trace-fixture';
+              const list = document.createElement('div');
+              const count = document.createElement('span');
+              host.append(count, list);
+              document.body.prepend(host);
+              window.tree = createTraceView(list, count);
+              const push = e => tree.render(e);
+              push({type:'tool.finished', span_id:'grandchild', parent_span_id:'tool-parent', tool_name:'read_document',
+                    agent_id:'domain', status:'succeeded', output_summary:{evidence_ids:['E1']}});
+              push({type:'tool.started', span_id:'tool-parent', parent_span_id:'task', tool_name:'search_documents',
+                    agent_id:'domain', status:'running'});
+              push({type:'tool.finished', span_id:'missing-child', parent_span_id:'unknown', tool_name:'get_document_metadata',
+                    status:'succeeded'});
+              push({type:'agent.started', span_id:'task', parent_span_id:'root', stage:'Check business rules',
+                    agent_id:'domain', status:'running'});
+              push({type:'agent.started', span_id:'root', parent_span_id:'run', stage:'Analyze change request',
+                    agent_id:'main', status:'running'});
+            }""")
+            host = self.page.locator("#trace-fixture")
+            task = host.locator('[data-span-id="root"] > .trace-children > [data-span-id="task"]')
+            grandchild = task.locator('[data-span-id="tool-parent"] > .trace-children > [data-span-id="grandchild"]')
+            expect(grandchild).to_be_visible()
+            expect(host.locator(':scope > div > [data-span-id="missing-child"]')).to_be_visible()
+            task.locator(":scope > summary").click()
+            expect(grandchild).to_be_hidden()
+            self.page.evaluate("""() => {
+              tree.render({type:'tool.finished', span_id:'tool-parent', parent_span_id:'task',
+                           tool_name:'search_documents', agent_id:'domain', status:'failed', error_code:'fixture_failure'});
+              tree.render({type:'agent.finished', span_id:'task', parent_span_id:'root', agent_id:'domain', status:'partial'});
+              tree.render({type:'tool.started', span_id:'grandchild', parent_span_id:'tool-parent', tool_name:'read_document'});
+            }""")
+            expect(grandchild).to_have_count(1)
+            expect(grandchild).to_be_hidden()
+            self.page.locator("#ui-locale").select_option("zh-CN")
+            self.page.evaluate("tree.localize()")
+            expect(task.locator(":scope > summary")).to_contain_text("核对业务规则")
+            expect(grandchild).to_be_hidden()
+            self.assertTrue(self.page.evaluate("tree.focusEvidence('E1')"))
+            expect(grandchild.locator(":scope > summary")).to_be_focused()
+            expect(grandchild.locator(":scope > summary")).to_contain_text("已完成")
+            expect(task.locator('[data-span-id="tool-parent"] > summary')).to_contain_text("fixture_failure")
+            self.assertFalse(self.js_errors)
+
+    def test_chat_model_diagnostics_are_grouped_and_survive_refresh(self):
+        with self.serve():
+            self.goto("/chat")
+            self.page.route(CHAT_STREAM, lambda route: mock_chat(route, [
+                {"type": "agent.started", "span_id": "main", "parent_span_id": "chat", "status": "running",
+                 "agent_id": "main", "stage": "Chat"},
+                {"type": "llm.finished", "span_id": "llm", "parent_span_id": "main", "status": "succeeded",
+                 "agent_id": "main", "phase": "investigation", "elapsed_ms": 710,
+                 "input_summary": {"provider": "openai_chat", "model": "fixture", "output_token_limit": 32768, "operation": "model turn"},
+                 "output_summary": {"usage": {"input": 80, "output": 16, "total": 96, "reasoning": 0}, "finish_reason": "stop"}},
+                {"type": "agent.finished", "span_id": "main", "parent_span_id": "chat", "status": "succeeded", "agent_id": "main"},
+                {"type": "chat.completed", "reply": "The cap applies to eligible campaigns."},
+            ]))
+            turn = self.send("Explain the cap")
+            expect(turn).to_contain_text("The cap applies to eligible campaigns.")
+            self.page.reload()
+            turn = self.page.locator(".chat-turn").last
+            turn.locator(".chat-steps > summary").click()
+            group = turn.locator('[data-span-id="main"] > .trace-children > .trace-model-group')
+            expect(group.locator(":scope > summary")).to_have_text("1 model call")
+            row = group.locator('[data-span-id="llm"]')
+            expect(row).to_be_hidden()
+            group.locator(":scope > summary").click()
+            row.locator(":scope > summary").click()
+            expect(row).to_contain_text("32768")
+            expect(row).to_contain_text("Reasoning tokens")
+            expect(row).to_contain_text("Unavailable")
+            expect(row).to_contain_text("stop")
+            self.page.locator("#ui-locale").select_option("zh-CN")
+            expect(group.locator(":scope > summary")).to_have_text("1 次模型调用")
+            expect(row.locator(".trace-model-details")).to_be_visible()
+            expect(row.locator(".trace-model-details dd").first).to_have_text("调查")
+            expect(row).to_contain_text("输出 Token 上限")
+            expect(turn.locator('[data-span-id="main"] > .trace-detail')).to_be_hidden()
+            self.assertFalse(self.js_errors)
+            self.screenshot("chat-model-diagnostics.png")
