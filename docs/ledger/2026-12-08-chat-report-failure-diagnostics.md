@@ -2,7 +2,7 @@
 
 - 日期：2026-12-08
 - 优先级：P1（如内网确认正常流程无法交付，提升为 P0）
-- 状态：Local verified（A，待内网复测；阶段 B 待实施，C 暂缓）
+- 状态：Local verified（A，待内网复测；阶段 B 待实施，C 暂缓；17:09 新增复现见第 10 节，本次仅记录）
 - 本地审查基线：`c480a99`，审查时 Git 工作区干净。
 - 内网截图记录：内网诊断基线 `23320fd`，来源基线 `c480a99`；内网实际部署进程、浏览器加载版本及故障日志尚未核实。
 - 关联：[DHUB-001 时间预算与报告降级](2026-12-07-v1-time-budget-report-recovery.md)、[当前状态](../current-status.md)、[API/UI/Trace 契约](../contracts/api-ui-trace.md)。
@@ -195,3 +195,53 @@ Windows 项目虚拟环境的全量 `python -m unittest discover -s tests -v` �
 5. 使用真实 Confluence、固定 Git 与 CodeGraph、真实网关和原始业务问题复测双语评估、降级、证据和 BA/Dev/QA 核查，记录阶段耗时与配置。
 
 关闭条件为原真实故障路径已定位或有足够证据排除，且 A 在目标部署、真实代理和 provider 上完成验收。B 的可恢复 Chat 与 C 的并发评估继续沿用本事项跟踪。
+
+## 10. 2026-12-08 17:09 内网新增复现：排队超时与页面切换
+
+- 子事项：DHUB-004 阶段 B/C（关联 D6、D13、T05、T08、T13、T16、T17）。
+- 状态：Deferred（用户要求先记录，暂不修复）；建议 P0 评估，若确认阻断正常交付则按本事项优先级规则升级。保留阶段 A 的既有本地验收记录，不将其视为 B/C 已通过。
+- 本地源码核对基线：`9e3a917`（DHUB-005 已提交）；截图对应内网实际部署 SHA、配置及日志尚未核实。
+
+### 10.1 复现与实际表现
+
+| 场景 | 操作 | 截图/用户观察 |
+| --- | --- | --- |
+| S1 同一标签页切换 | 提交 Chat 问题（BOE 是什么、DHub 整体流程、修改 business rule 的影响），切换到影响分析页，再回到 Chat | 原轮次显示“聊天已中断，后台结果未知。”及“重新使用这个问题”；重提同一问题后显示“正在队列中等待执行…” |
+| S2 两个页面并行 | 两个浏览器页面分别启动 Impact Analysis（跨渠道客户级频控）及 Chat，任务存在时间重叠 | Report 显示“失败”“任务排队超时，尚未开始执行。”，排队耗时 120.06 s，0 次工具调用、无调查步骤、无报告；历史还有一条运行中的报告 |
+
+用户没有要求取消任务；切换页面及并行使用属于正常操作。截图不能证明 Chat 重提最终也超时，也不能确认 Report 超时前具体哪个任务占有 worker，或认定历史中的运行任务是幽灵任务。两张截图中的运行时序仅为观察，不以其替代服务端日志。
+
+### 10.2 当前代码核实与原因边界
+
+| 位置（按符号定位） | 已确认行为 |
+| --- | --- |
+| `dhub/agents/dispatch.py` — `SerialTaskQueue.__init__ / _run / _retire` | 共享 asyncio.Lock 与 ThreadPoolExecutor(max_workers=1)，任务串行；等待锁有单独 deadline，超过后执行 expire，不进入 executor；正常执行路径 finally 释放锁，退休回调归还接受容量 |
+| `dhub/app.py` — 应用初始化、submit_chat、create_run | Chat 和 Report 共用 state.queue；Report 超时落库 failed/QUEUE_TIMEOUT；Chat 超时发 queue 类 chat.error（503/QUEUE_TIMEOUT） |
+| `dhub/config/settings.yaml`、`settings.py` | queue_wait_seconds 默认 120，可由 DHUB_QUEUE_WAIT_SECONDS 覆盖；实际内网生效值需核对 |
+| `dhub/app.py` — stream_chat/events finally | 订阅断开时仅尝试 cancel_queued；已进入运行的 Chat 不因此停止，断开后 publish 不再向该订阅投递；后端没有可重新订阅的 Chat 事件存储 |
+| `dhub/static/chat-history.js` — ChatHistory constructor | 新页面加载历史时，将没有当前订阅的 live turn 标记 interrupted/OUTCOME_UNKNOWN；另一页面或后台仍可能正在执行。并非已证实的 Agent 失败 |
+
+高可信解释：当第一个任务长于第二个任务的 120 秒等待窗口，后者会按现有设计排队超时，尚未开始 Agent 调查。Chat 返回页面时标记未知符合 A 阶段的已知限制；原任务若已运行，重提可能进一步占用队列，且无法恢复原终态。是否真实发生断线、资源泄漏、底层超时调用继续存活或异常占用锁，须凭日志/复现确定；不能仅凭截图断言死锁或 Token/模型错误。Queue Timeout 与 DHUB-005 的单次模型输出截断不同。
+
+### 10.3 后续拟修复范围（待用户批准，不在本次实施）
+
+- 阶段 B：执行与订阅生命周期解耦，按已有身份/所有权和留存前置条件设计 Chat 后端持久化及 request/turn ID 状态查询、事件游标重连、终态回放。断线仅是订阅状态，用户主动取消才进入明确取消流程；重连不应创建新任务；重试需区分原任务状态与新任务。
+- 阶段 C：评估 Chat/Report 独立执行容量或共享公平调度，确保长分析不饿死交互 Chat；评估两个分析任务的并行或可解释的有界排队。先确认网关 quota、provider/CodeGraph 线程安全、独立 Run State 与 Context、固定快照、SQLite 写并发、数据隔离与资源回收。保留全局 LLM 请求限流及 backpressure；不在持有父任务槽位时阻塞等待同池子任务而造成死锁。
+- 区分 Queue Time Budget、Execution Time Budget、Report Generation Reserve；排队不侵占调查/收尾预算。排队限制可配置且应结合真实任务耗时；不把 120 改成 600 秒或盲目增加 worker 当成完整修复，不在此记录锁定并发值。
+- 观察队列深度、任务类型、等待/执行耗时、占用任务 ID（仅授权诊断可见）、提交/开始/取消/超时/终态及实际资源释放；排队过期不得迟到执行。并发下保持 Agent 实现与工具复用，但上下文、Findings/Evidence、时间预算及终态按 run 隔离。
+
+### 10.4 后续验收补充
+
+| ID | 测试 | 通过条件 |
+| --- | --- | --- |
+| T18 | Chat 正在排队或运行时切到分析页再返回；刷新/断网重连 | 原 turn 状态、已持久化事件与终态在授权范围内恢复；不重复提交，不把断线当取消 |
+| T19 | 双标签页分别启动 Chat 和长 Report，双向交换启动顺序 | 在批准的容量和网关约束内两者可交互执行；若受限则真实展示队列及等待原因，不因正常并发使用造成无解释的失败 |
+| T20 | 两个长 Report 并发及多 Chat 压力，包含队列满/超时 | 按明确的容量及公平调度契约执行或有界等待；过期任务从未进入 Agent；不串上下文、不重复执行 |
+| T21 | 任务异常、主动取消、断线、底层调用迟到及后续任务 | 区分逻辑终态与实际资源释放，无槽位泄漏、重复终态或无限存活调用；后续任务按可用容量进入 |
+| T22 | 人工控制排队时长与执行预算，原 DHUB-001/005 回归 | 排队不减少执行/报告预留；英文评估、中文降级、Partial、Findings/Evidence 与 Trace 无回归 |
+
+复测优先采集脱敏的 Chat request_id/Report run_id、Technical Details、Network 最后有效事件、实际部署 SHA/asset_build、生效队列配置、后端 queued/running/expired/disconnected 日志及前序任务终态/实际耗时；对照代理和网关超时。不得记录凭证或内部原文。
+
+### 10.5 处理记录
+
+2026-12-08：依据用户两张截图及复现说明，与本地 9e3a917 的调度和历史逻辑对照；只更新 Markdown 台账和总体状态。本轮未运行新增复现测试、未修改代码或配置、未验证内网根因。待用户决定实施时再开展 B/C 设计和回归，不改变 DHUB-005 提交。
