@@ -13,7 +13,7 @@
 | Domain | [业务调查](domain.md) | 用英文术语找 Confluence 原文，返回规则、例外、证据和代码线索 |
 | Code | [代码调查](code.md) | 核对固定提交下的实现、调用、配置和测试 |
 | 英文终稿 | 直接使用已校验评估 | 保留英文 Checklist 与解释 |
-| 中文终稿 | [共用写作](main-writing-common.md) → [Report 写作](main-writing-report.md) → [中文风格](report-style-zh.md) → [字段映射](main-report-localize.md) | 无工具调用，只接收可翻译的说明字段。程序合并结果 |
+| 中文终稿 | [共用写作](main-writing-common.md) → [Report 写作](main-writing-report.md) → [中文风格](report-style-zh.md) → [字段映射](main-report-localize.md) | 无工具调用，只接收可翻译的说明字段。模型按提示词保留原义，程序按允许的路径合并可用文本 |
 
 Main 调查用 21 条指南规划和补查，输出结构化 Findings、缺口及可选证据窗口。英文评估接收调查指南、快照、最终计划、Findings、证据索引和选读窗口。Main 在 `checklist_assessment.modules[].checks` 提交独立问题，并在 `coverage` 记录实际覆盖与缺口。终稿按提交语言呈现已校验结果。离线中文样例匹配内置需求，报告说明由样例代码提供。 [动态 Checklist 规格](../../docs/specs/v1/dynamic-checklist.md) · [离线样例](../reports/demo.py)
 

@@ -66,7 +66,11 @@ Confluence 和代码检索规则属于调查员的共享职责，Chat 调用相�
 
 ## 5. 实现与验收入口
 
-Main 在调查前保留需求原文，并按需生成英文 `normalized_requirement`。原文供 Main 提取元数据和核验精确引用，Investigator 接收英文任务。应用将校验后的 `canonical_assessment`、报告展示字段与共用的 `evidence` 保存到同一运行。`language_policy: english-checklist-v1` 标识英文结构，Checklist 的 `schema_version: 2` 标识动态分组。`explanation_locale` 记录实际说明语言。中文生成失败时 `localization_status` 为 `failed`，使用英文说明并显示提示。
+Main 在调查前保留需求原文，并按需生成英文 `normalized_requirement`。原文供 Main 提取元数据和核验精确引用，Investigator 接收英文任务。应用将校验后的 `canonical_assessment`、报告展示字段与共用的 `evidence` 保存到同一运行。`language_policy: english-checklist-v1` 标识英文结构，Checklist 的 `schema_version: 2` 标识动态分组。`explanation_locale` 标识采用英文评估正文还是中文本地化结果。中文生成失败时 `localization_status` 为 `failed`，使用英文说明并显示提示。
+
+中文本地化从 `translations` 对象或直接以字段路径为键的 JSON 对象读取结果。程序只遍历所请求的说明字段，采用非空字符串，其余说明沿用英文，额外字段跳过。任意一个请求字段有可用译文即可交付，正文可同时包含中英文。调用失败或请求字段均无可用文本时，展示英文评估并记录阶段诊断。模型按写作要求保留原义，结构化的状态、关联及引用来自已校验的英文评估。
+
+中文成功时，`GET /api/runs/{run_id}` 的同一个 JSON 同时提供 `report` 外层的中文展示字段与 `report.canonical_assessment` 中的英文评估，共用 `report.evidence`。提交 English 的运行直接交付英文。页面按运行保存的语言展示报告，双语数据可从同一运行详情读取。
 
 中文终稿在专用预留阶段使用已校验英文评估。剩余预算用尽时直接保留英文，记录阶段错误。英文评估未生成时，调查结果用当前 UI 语言显示标题、状态和降级提示，并保留已生成的 Findings、计划、证据及失败原因。旧记录按其保存的结构和语言呈现。 [阶段状态](../../contracts/api-ui-trace.md#影响报告约定)
 

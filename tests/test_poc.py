@@ -177,7 +177,7 @@ class ChatGateway(HTTPServer):
         self.calls.append("report")
         return self._json_message({
             "report": {
-                "requirement_summary": "Outbound frequency cap change",
+                "requirement_summary": "Outbound SMS frequency cap change",
                 "summary": "Gateway-generated impact report",
                 "current_support": {
                     "status": "change_required",
@@ -227,7 +227,7 @@ class ChatGateway(HTTPServer):
     def localize(self, explanations):
         self.calls.append("localize")
         translations = {
-            "Outbound frequency cap change": "Outbound 频控变更",
+            "Outbound SMS frequency cap change": "Outbound `SMS` 频控变更",
             "Gateway-generated impact report": "网关生成的影响报告",
             "Verified the current exemption": "核对了当前豁免规则",
             "Outbound eligibility": "出站资格判断",
@@ -545,9 +545,13 @@ class ModelFailureTest(unittest.TestCase):
             if "# Report presentation — frozen canonical assessment" in prompt:
                 self.assertIsNone(tools)
                 paths = json.loads(messages[1]["content"])["explanations"]
-                message = ChatGateway._json_message({"translations": {
-                    **dict.fromkeys(paths, "已核对"), "current_support.status": "supported",
-                }})
+                self.assertIn("requirement_summary", paths)
+                self.assertNotIn("current_support.status", paths)
+                message = ChatGateway._json_message({
+                    "requirement_summary": "已核对",
+                    "current_support.status": "supported",
+                    "evidence.0.evidence_id": "E999",
+                })
             elif "# Domain knowledge investigation" in prompt:
                 message = (ChatGateway._json_message({"evidence_ids": ["E1"]}) if outputs else
                            {"role": "assistant", "tool_calls": [tool_request(
@@ -574,34 +578,44 @@ class ModelFailureTest(unittest.TestCase):
             status, report, detail = analyze(
                 Settings(llm=LLMConfig(provider="openai_chat")), DEMO_REQUIREMENT, events.append, lambda _: None, locale="zh-CN",
             )
-        self.assertEqual((status, detail, report["localization_status"], report["explanation_locale"]), ("partial", None, "failed", "en"))
+        self.assertEqual((status, detail, report["localization_status"], report["explanation_locale"]),
+                         ("succeeded", None, "complete", "zh-CN"))
+        self.assertEqual(report["requirement_summary"], "已核对")
         self.assertEqual(report["current_support"], {"status": "change_required", "evidence_ids": ["E1"], "reason": ""})
         self.assertEqual(report["canonical_assessment"]["summary"], report["summary"])
-        self.assertIn("current_support.status", report["localization_issue"]["error_summary"])
+        self.assertNotIn("localization_issue", report)
         evidence, = report["evidence"]
         self.assertEqual(evidence["evidence_id"], "E1")
         self.assertEqual([event["tool_name"] for event in events if event["type"] == "tool.started"], ["read_document"])
 
-    def test_localization_preserves_regression_thresholds_and_identifiers(self):
+    def test_localization_accepts_prose_variations_and_preserves_report_structure(self):
         scenario = {
-            "id": "S1", "given": "Count is 2 in `apply_cap`.", "proposed": "Block under `FD2`.", "evidence_ids": ["E1"],
+            "id": "S1", "given": "Count is 2 in `apply_cap`.", "when": "Apply the outbound rule.",
+            "before": "Allow the message.", "proposed": "Block under `FD2`.", "evidence_ids": ["E1"],
         }
-        canonical = {"regression_scenarios": [scenario], "evidence": [{"evidence_id": "E1"}]}
+        canonical = {
+            "requirement_summary": "Check the SMS channel.",
+            "regression_scenarios": [scenario],
+            "evidence": [{"evidence_id": "E1"}],
+        }
         translations = {
-            "regression_scenarios.0.given": "在 `apply_cap` 中计数为 2。",
-            "regression_scenarios.0.proposed": "按 `FD2` 拦截。",
+            "requirement_summary": "核对短信渠道。",
+            "regression_scenarios.0.given": "在 `apply_cap` 中计数为二。",
+            "regression_scenarios.0.when": ["不可用的译文"],
+            "regression_scenarios.0.before": " \t ",
+            "regression_scenarios.0.proposed": "Block under FD2.",
         }
         english = render_assessment(canonical, "en")
         chinese = render_assessment(canonical, "zh-CN", translate=lambda _: translations)
+        self.assertEqual(chinese["localization_status"], "complete")
+        self.assertEqual(chinese["requirement_summary"], translations["requirement_summary"])
+        self.assertEqual(english["requirement_summary"], "Check the SMS channel.")
         self.assertEqual(chinese["canonical_assessment"], english["canonical_assessment"])
         self.assertEqual(english["regression_scenarios"], [scenario])
         self.assertEqual(chinese["regression_scenarios"], [{
             **scenario, "given": translations["regression_scenarios.0.given"], "proposed": translations["regression_scenarios.0.proposed"],
         }])
         self.assertEqual(chinese["evidence"], english["evidence"])
-        for changed in ("在 `apply_cap` 中计数为 3。", "在 `other_function` 中计数为 2。"):
-            with self.subTest(translation=changed), self.assertRaisesRegex(ValueError, "literal numbers"):
-                render_assessment(canonical, "zh-CN", translate=lambda _: {**translations, "regression_scenarios.0.given": changed})
 
 
 def tool_request(name, arguments, call_id=None):

@@ -64,8 +64,8 @@ Chat 的 HTTP 响应通过 `X-DHub-Request-ID` 返回关联 ID。提交有效 UU
 | `checklist_assessment` | V1 的版本化 Checklist，包含需求信息、雷达、各 Domain 的动态核查与覆盖、波及面、待澄清问题、跨团队依赖和签字项。`schema_version: 2`、`template_version: v1-dynamic-1` 使用动态分组；旧固定题目以 `schema_version: 1` 回放，V0 可缺少此对象 |
 | `canonical_assessment` | 已校验的英文评估。包含相同的 Checklist、结论、覆盖及 `normalized_requirement`。通过外层 `evidence` 解析同次运行的证据引用。未完成正式评估时省略 |
 | `investigation_status` | `complete` 表示调查阶段完成，`partial` 表示阶段受限或报告记录了调查缺口，`not_started` 表示未进入调查 |
-| `report_status` | `completed` 表示通过 Schema、语言和引用校验的正式评估，允许零条影响项。`evidence_only` 表示评估未完成且有证据可回放，`failed` 表示评估未完成且无可用证据。降级也保留已经取得的 Findings、计划及失败原因 |
-| `language_policy`、`explanation_locale`、`localization_status` | `english-checklist-v1` 使用固定英文 Checklist。`explanation_locale` 为实际说明语言。中文本地化成功为 `complete`，失败为 `failed` 并显示英文评估。英文交付与降级调查结果为 `not_applicable`。运行记录的 `locale` 保持提交时的语言 |
+| `report_status` | `completed` 表示英文评估已通过 Schema、语言和引用校验，允许零条影响项。`evidence_only` 表示评估未完成且有证据可回放，`failed` 表示评估未完成且无可用证据。降级也保留已经取得的 Findings、计划及失败原因 |
+| `language_policy`、`explanation_locale`、`localization_status` | `english-checklist-v1` 使用固定英文 Checklist。`explanation_locale` 标识展示的说明版本。中文本地化采用可用译文并以英文补齐，状态为 `complete`。中文调用失败或其结果无可用译文时为 `failed`，显示英文评估。英文交付与降级调查结果为 `not_applicable`。运行记录的 `locale` 保持提交时的语言 |
 | `report_issue`、`localization_issue` | 出现失败时记录 `phase`、`error_code` 和经过限长的 `error_summary`。详细的阶段时间与异常类别可在 Trace 查看 |
 
 阶段状态随报告存储，`run.finished.output_summary` 也包含这三个字段。历史运行可能缺少阶段状态，仍按保存值回放。接收端仅在 `report_status` 明确为 `completed` 时据此确认正式评估完成。

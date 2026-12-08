@@ -281,7 +281,7 @@ class MainProcessImpactAnalyser:
             raise LLMError("English report finalization cannot use tools.", code="illegal_tool_calls")
         return self.runtime.within_phase("report", self._parse_report, reply.get("content"))
 
-    def _translate_explanations(self, explanations: dict[str, str], span: str) -> dict[str, str]:
+    def _translate_explanations(self, explanations: dict[str, str], span: str) -> object:
         prompt = load_system_prompt(
             "main-writing-common.md", "main-writing-report.md", "report-style-zh.md", "main-report-localize.md",
         )
@@ -292,9 +292,7 @@ class MainProcessImpactAnalyser:
         if reply.get("tool_calls"):
             raise LLMError("Report localization cannot use tools.", code="illegal_tool_calls")
         result = json_object(reply.get("content"))
-        if result.keys() != {"translations"} or not isinstance(result["translations"], dict):
-            raise LLMError("Report localization must return a translations object.", code="invalid_schema")
-        return result["translations"]
+        return result.get("translations", result)
 
     def _run_online(
         self, requirement: str, messages: list[dict], span: str, prompt: str, parse: Callable[[str | None], Result],

@@ -48,6 +48,14 @@ def transform(route, edit):
                  "Content-Type": response.headers["content-type"]})
 
 
+class IncompleteLocalizationGateway(ChatGateway):
+    def localize(self, explanations):
+        result = json.loads(super().localize(explanations)["content"])
+        del result["translations"]["summary"]
+        result["translations"]["current_support.status"] = "supported"
+        return self._json_message(result)
+
+
 class LocalizationFailureGateway(ChatGateway):
     def localize(self, explanations):
         self.calls.append("localization deliberately unavailable")
@@ -521,7 +529,7 @@ class DesktopReliability(unittest.TestCase):
     def test_simulated_gateway_english_chinese_fallback_and_evidence_only(self):
         for gateway_type, locale, expected in (
             (ChatGateway, "en", "completed"),
-            (ChatGateway, "zh-CN", "completed"),
+            (IncompleteLocalizationGateway, "zh-CN", "completed"),
             (LocalizationFailureGateway, "zh-CN", "completed"),
             (EvidenceOnlyGateway, "en", "evidence_only"),
             (EvidenceOnlyGateway, "zh-CN", "evidence_only"),
@@ -552,9 +560,12 @@ class DesktopReliability(unittest.TestCase):
                     expect(trace_target).to_be_visible()
                     expect(trace_target.locator(":scope > summary")).to_be_focused()
                     run = self.page.request.get(self.url + "/api/runs/" + run_id).json()
-                    self.assertEqual(run["report"]["report_status"], expected)
+                    report = run["report"]
+                    self.assertEqual(report["report_status"], expected)
+                    self.page.reload()
+                    expect(self.page.locator("#report .evidence-item").first).to_be_visible()
                     if gateway_type is LocalizationFailureGateway:
-                        self.assertEqual(run["report"]["localization_status"], "failed")
+                        self.assertEqual(report["localization_status"], "failed")
                         expect(self.page.locator("#report-language")).to_contain_text("English")
                         expect(self.page.locator("#report")).to_contain_text("Gateway-generated impact report")
                         self.screenshot("report-chinese-fallback.png")
@@ -565,13 +576,22 @@ class DesktopReliability(unittest.TestCase):
                             expect(self.page.locator("#report")).to_contain_text("调查发现")
                         expect(self.page.locator(".checklist-coverage")).to_have_count(0)
                     else:
-                        self.assertEqual(run["report"]["canonical_assessment"]["normalized_requirement"], DEMO_REQUIREMENT)
+                        canonical = report["canonical_assessment"]
+                        self.assertEqual(canonical["normalized_requirement"], DEMO_REQUIREMENT)
+                        self.assertEqual(canonical["requirement_summary"], "Outbound SMS frequency cap change")
                         expect(self.page.locator(".checklist-coverage").first).to_be_visible()
                         if locale == "zh-CN":
                             self.assertEqual(run["requirement"], DEMO_REQUIREMENT_ZH)
+                            self.assertEqual(report["localization_status"], "complete")
+                            self.assertEqual(report["requirement_summary"], "Outbound `SMS` 频控变更")
+                            self.assertEqual(report["summary"], canonical["summary"])
+                            self.assertEqual(report["current_support"]["status"], "change_required")
                             expect(self.page.locator("#report-language")).to_contain_text("简体中文")
-                    self.page.reload()
-                    expect(self.page.locator("#report .evidence-item").first).to_be_visible()
+                            expect(self.page.locator("#report")).to_contain_text(report["requirement_summary"])
+                            expect(self.page.locator("#report")).to_contain_text(canonical["summary"])
+                        else:
+                            self.assertEqual(report["localization_status"], "not_applicable")
+                            self.assertEqual(report["requirement_summary"], canonical["requirement_summary"])
                     self.assertEqual(gateway.errors, [])
                     self.assert_no_overflow()
         self.assertFalse(self.js_errors)

@@ -18,7 +18,6 @@ from dhub.llm import LLMError
 from dhub.llm.local_responses import LocalResponses
 from dhub.llm.openai_chat import OpenAIChat
 from dhub.llm.types import ChatResult
-from dhub.reports.localization import _PROTECTED
 from dhub.sources.manager import Sources
 
 
@@ -40,7 +39,7 @@ def use_tools(*calls):
 
 
 def translations(fields):
-    return {"translations": {path: "核对说明 " + " ".join(_PROTECTED.findall(source)) for path, source in fields.items()}}
+    return {"translations": dict.fromkeys(fields, "核对说明")}
 
 
 class Clock:
@@ -132,7 +131,7 @@ class RunBudgetTest(unittest.TestCase):
                 return text_result({"normalized_requirement": REQUIREMENT})
             if phase == "localization":
                 self.assertIsNone(tools)
-                return text_result(translations(json.loads(messages[1]["content"])["explanations"]))
+                return text_result({"translations": {"requirement_summary": "核对说明"}, "note": "ignored"})
             clock.elapsed += 3
             if phase == "investigation":
                 self.assertIn("# Impact investigation handoff", messages[0]["content"])
@@ -155,6 +154,9 @@ class RunBudgetTest(unittest.TestCase):
         self.assertIn("Remaining phase time: 65.000s", zh_calls[1][3])
         self.assertIn("Reserved Chinese localization time: 0s", en_calls[0][3])
         self.assertEqual((en_status, zh_status, chinese["report_status"]), ("succeeded", "succeeded", "completed"))
+        self.assertEqual((english["localization_status"], chinese["localization_status"]), ("not_applicable", "complete"))
+        self.assertEqual(chinese["requirement_summary"], "核对说明")
+        self.assertEqual(chinese["summary"], english["summary"])
         self.assertEqual((chinese["impact_items"], chinese["evidence"]), ([], []))
         self.assertEqual(chinese["canonical_assessment"], english["canonical_assessment"])
         model_events = [event for event in trace if event["type"] == "llm.finished"]
@@ -400,7 +402,7 @@ class RunBudgetTest(unittest.TestCase):
         self.assertEqual(report["report_issue"]["error_code"], "context_limit")
 
     def test_localization_errors_keep_the_english_assessment(self):
-        for code in ("call_timeout", "invalid_json", "localization_paths", "localization_literals", "localization_language",
+        for code in ("call_timeout", "invalid_json", "localization_unavailable", "invalid_schema",
                      "illegal_tool_calls", "token_limit", "global_timeout"):
             with self.subTest(code=code):
                 def model(phase, clock, messages, tools):
@@ -412,7 +414,6 @@ class RunBudgetTest(unittest.TestCase):
                         return text_result(REPORT)
                     self.assertIsNone(tools)
                     fields = json.loads(messages[1]["content"])["explanations"]
-                    result = translations(fields)
                     if code == "call_timeout":
                         raise LLMError("The model request timed out.", code=code)
                     if code == "invalid_json":
@@ -421,14 +422,11 @@ class RunBudgetTest(unittest.TestCase):
                         return use_tools(request_tool("never", "read_document", page_id="private"))
                     if code == "token_limit":
                         return ChatResult({"role": "assistant", "content": None}, {"output_tokens": 4}, truncated=True)
-                    if code == "localization_paths":
-                        del result["translations"]["summary"]
-                        result["translations"]["raw-private-path"] = "不要记录"
-                    if code == "localization_literals":
-                        result["translations"]["requirement_summary"] = "把频次从 3 改为 4。"
-                    if code == "localization_language":
-                        result["translations"]["summary"] = "English explanation"
-                    return text_result(result)
+                    if code == "localization_unavailable":
+                        return text_result({"translations": {"summary": "  ", "raw-private-path": "不要记录"}})
+                    if code == "invalid_schema":
+                        return text_result({"translations": ["Expected field mapping"]})
+                    return text_result(translations(fields))
 
                 def expire_before_localization(event, clock):
                     if code == "global_timeout" and event["type"] == "agent.started" and event["stage"] == "Write Chinese report":
@@ -444,8 +442,6 @@ class RunBudgetTest(unittest.TestCase):
                 self.assertNotIn("raw-private-", json.dumps(events))
                 if code == "global_timeout":
                     self.assertNotIn("localization", [call[0] for call in calls])
-                if code == "localization_paths":
-                    self.assertIn("summary", report["localization_issue"]["error_summary"])
 
     def test_preparation_cannot_publish_a_late_snapshot_or_call_models(self):
         for seconds, code in [(86, "phase_timeout"), (121, "global_timeout")]:

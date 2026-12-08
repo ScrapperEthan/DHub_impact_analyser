@@ -20,7 +20,7 @@ Main 决定查什么、何时补查、如何交付。Domain 和 Code 负责取�
 
 英文规划、派单、检索与 Findings 适用于 Report 和 Chat。分析用英文标准化结果调查，原始需求用于报告元数据与引用校验。每次调查员派单创建独立消息，优先收到同任务或问题相关的 Findings 及定位。派单返回新结论和证据索引。三个角色可用 `list_findings`、`list_evidence` 和 `read_evidence` 找到此前工作。原文保存在 Runtime 的单次运行证据表中。 [共享工具](../tools/README.md) · [提示词加载顺序](../prompts/README.md#v1-加载顺序)
 
-分析只在英文评估请求中加载完整 Report Schema 和报告写作规范。调查使用 21 条英文指南，交付精简发现、缺口和需要复读的证据窗口，计划工具保存任务状态。英文评估用新消息生成具体 Checklist 和 Domain 覆盖，随后校验并冻结。中文阶段只处理冻结评估的获准说明字段。Chat 用同一调查循环按对话语言交付回复。 [动态 Checklist 规格](../../docs/specs/v1/dynamic-checklist.md)
+分析只在英文评估请求中加载完整 Report Schema 和报告写作规范。调查使用 21 条英文指南，交付精简发现、缺口和需要复读的证据窗口，计划工具保存任务状态。英文评估用新消息生成具体 Checklist 和 Domain 覆盖，随后校验并冻结。中文阶段从 JSON 读取获准说明字段的译文。Chat 用同一调查循环按对话语言交付回复。 [报告合并规则](../reports/README.md) · [动态 Checklist 规格](../../docs/specs/v1/dynamic-checklist.md)
 
 ## 预算与结束状态
 

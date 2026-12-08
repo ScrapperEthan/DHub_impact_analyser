@@ -1,8 +1,8 @@
 # DHub Process Impact Analyser — Current Status
 
 - 更新日期：2026-12-08
-- 当前阶段：DHUB-005 A1–A8 完成本地实施与全量回归，A9 待内网复测。DHUB-004 阶段 A 的原故障路径及代理联调仍待内网复测。 [DHUB-005](ledger/2026-12-08-output-token-limit-evidence-handoff.md) · [DHUB-004](ledger/2026-12-08-chat-report-failure-diagnostics.md)
-- 本地验证基线：`342d7be` 加 DHUB-005 工作区改动。覆盖两种协议的输出额度、调查和独立报告生成、Findings 与证据交接、桌面 Trace 以及原有运行可靠性和报告契约。 [验收记录](ledger/2026-12-08-output-token-limit-evidence-handoff.md#6-验收实施者回填实际结果)
+- 当前阶段：DHUB-005 A1–A8 完成本地实施与全量回归，A9 待内网复测。DHUB-006 中文报告已逐字段合并并通过本地回归，待内网复测。DHUB-004 阶段 A 的原故障路径及代理联调仍待内网复测。 [DHUB-005](ledger/2026-12-08-output-token-limit-evidence-handoff.md) · [DHUB-006](ledger/2026-12-08-chinese-localization-literals.md) · [DHUB-004](ledger/2026-12-08-chat-report-failure-diagnostics.md)
+- 本地验证基线：`9e3a917` 加 DHUB-006 工作区改动。复验输出额度、Findings 与证据交接、桌面 Trace、运行可靠性、中文交付和两种报告版本的数据读取。 [DHUB-005 验收](ledger/2026-12-08-output-token-limit-evidence-handoff.md#6-验收实施者回填实际结果) · [DHUB-006 验证](ledger/2026-12-08-chinese-localization-literals.md#验证结果)
 - V0 内网交接文档基线：`b21bf19`，包含 V0 验收范围、桌面端约定和内网交接说明。
 
 本文是项目动态进度的统一入口。区分本地已实现、自动化测试通过、内网已验证和待确认。需求范围、接口契约和未来路线图分别见 [PoC Requirements](specs/v0/poc-requirements.md)、[Expected Tools](contracts/expected-tools.md) 和 [Roadmap](README.md#版本路线图)。
@@ -21,12 +21,12 @@
 | V1 阶段时限与报告收尾 | 在线分析默认 600 秒，预留 60 秒英文评估和适用的 40 秒中文说明。Main 调查阶段交付 Findings、计划状态和缺口，随后按需读证并独立生成评估。长度停止且余量充足时可精简重试一次。 [V1 规格](specs/v1/README.md#阶段时限与交付状态) |
 | V1 Checklist 报告 | Main 将 21 条英文问题用作调查指南。应用保存独立核查和七个 Domain 的覆盖，支持同角色零至多条及六种状态，并校验同次运行的证据和调查跨度。前端按 Domain 与 BA/Dev/QA 分组，显示实际条数、已核查数和缺口。新版为 `schema_version: 2`、`template_version: v1-dynamic-1`。 [动态 Checklist](specs/v1/dynamic-checklist.md) |
 | V1 调查语言 | 中文需求在分析前标准化为英文，原文单独保存。报告和 Chat 共用英文调查规则，Confluence 检索入口拒绝含中文的关键词并提供英文重试提示。代码与图查询允许真实标识符。离线中文样例映射到同一英文需求，无法标准化的离线输入交付说明和缺口。 [语言规则](specs/v1/language.md) |
-| V1 界面与报告语言 | Main 先生成并校验英文 Canonical Assessment 及证据引用。英文报告复用评估，中文终稿只翻译允许的说明字段。两种报告共用英文结构、状态、证据和回归覆盖。中文生成失败时显示已校验的英文评估并标记运行 `partial`。SQLite 保存统一评估、终稿及同次证据，按报告策略标记兼容历史 V0、V1。 [修订规格](specs/v1/language.md) |
+| V1 界面与报告语言 | Main 先生成并校验英文 Canonical Assessment 及证据引用。中文终稿采用可显示的译文，缺失字段沿用英文。两种报告共用结构、状态、证据和回归覆盖。中文调用失败或未返回可用译文时显示英文评估并标记运行 `partial`。SQLite 保存统一评估、终稿及同次证据，兼容历史 V0、V1。 [语言规格](specs/v1/language.md) |
 | 聊天与报告的表达 | Communication & Writing V2.1 已本地接入。Chat、英文评估及中文本地化采用各自的表达规则。模拟网关已验证加载入口，真实模型可读性、语义保真与耗时 A/B 待验收。 [提示词](../dhub/prompts/README.md#终稿表达规则) |
 | Web UI 与存储 | 桌面端分析和聊天经有界队列使用一个 worker。Report 从 SQLite 按 ID 与游标回放，Chat 浏览器保存问题、终态和受限调查摘要。两条流有静默保活和关联诊断。 [API 契约](contracts/api-ui-trace.md) |
 | 模型适配 | offline、Responses、Chat Completions。两种在线适配器的单次输出上限默认 32768，站点和环境变量可显式覆盖。 [模型设置](../dhub/config/README.md#模型设置) |
-| 自动化测试 | 2026-12-08 全量 Python 78/78，JS 6/6。依赖与差异格式检查通过。 [测试记录](ledger/2026-12-08-output-token-limit-evidence-handoff.md#本地测试) |
-| 桌面端验收 | 2026-12-08 Chrome 1440 × 900 跑 18/18。验证树形折叠、证据焦点、模型诊断、历史回放、中英文和降级。 [测试入口](../tests/README.md#运行可靠性验收) |
+| 自动化测试 | 2026-12-08 全量 Python 78/78，JS 6/6。依赖检查通过。 [测试记录](ledger/2026-12-08-chinese-localization-literals.md#验证结果) |
+| 桌面端验收 | 2026-12-08 Chrome 1440 × 900 跑 18/18。验证树形折叠、证据焦点、模型诊断、历史回放、中文展示及英文回退。 [测试入口](../tests/README.md#运行可靠性验收) |
 
 2026-12-07 Communication & Writing V2：以 `0b932eb` 为基线，在已有未提交改动上更新 Prompt、三个加载入口、测试及文档。本地虚拟环境执行 `unittest discover -s tests -v`，56/56 通过（52.552 秒）；模拟网关验证加载顺序、无额外 Writer、英文收尾、中文回退及原有契约。尚未执行真实模型 A/B、内网案例和 BA/Dev/QA 阅读验收；不将自动化通过视为表达质量已提升。 [写作质量验收](validation/v1-acceptance.md#communication--writing-v21-验收)
 
@@ -54,6 +54,7 @@
 | V1 动态 Checklist 和双语报告 | DHUB-001 本地验证通过，待内网复测 | 12-04 跨渠道频控案例耗尽原时限。内网用简单及跨渠道需求复验中英文报告，并以短预算核对收尾和降级。由 BA、Dev、QA 复核核查粒度、覆盖和证据。 [DHUB-001](ledger/2026-12-07-v1-time-budget-report-recovery.md) |
 | Chat 历史、Report 排队及流式交付 | DHUB-004 A 本地验证通过，待内网复测 | 以原请求、目标进程与资源指纹、真实代理、网关、SQLite 和浏览器存储核对故障路径。 [内网待确认项](ledger/2026-12-08-chat-report-failure-diagnostics.md#93-仍需内网确认) |
 | 12-08 跨渠道频控报告输出截断 | DHUB-005 A1–A8 本地验证通过，A9 待内网 | 查实际生效的 6000 覆盖、模型输出与上下文额度。对比同一需求在 6000 和 32768 下的阶段耗时、实际用量及中英文报告。 [部署复测](deployment/intranet-poc-handoff.md#模型输出额度) |
+| 12-08 中文报告因字面值校验回退 | DHUB-006 本地验证通过，待内网复测 | 重跑原需求，核对中文展示、历史回放及同一次运行的两种报告版本。 [DHUB-006](ledger/2026-12-08-chinese-localization-literals.md) |
 | 最新本地代码同步内网 | 待确认 | 核对本地目录重构、工具契约、内网扩展的合并及目标环境测试 |
 | 真实 Git 仓库绑定 | 待确认 / 验证 | 核对 `decision-engine-instant-decision-svc` 的 `dev`（或 `origin/dev`）、实际路径、固定 SHA 和原文读取 |
 | 真实 CodeGraph 复用 | 待确认 / 验证 | 复用 MDC Assistant 的 CodeGraph 相关 Tools 和底层查询、索引读取实现，由 DHub 自己调用；不接入或依赖 MDC Assistant 应用本身 |
@@ -76,7 +77,7 @@
 - 当前知识检索为目录和章节关键词检索；`data/knowledge/wiki/` 是预留目录，代码尚不读取 Topic Wiki。
 - CodeGraph 的实际语言、索引和依赖覆盖取决于内网复用实现；源码只能证明指定提交的行为，不能证明生产部署状态。
 - 报告校验主要保证证据引用可定位，不能自动保证证据语义完全支持结论。
-- 本地化校验保护结构、证据引用和说明中的受保护字面值。真实需求标准化、英文术语召回和中文说明语义保真仍需用内网数据与模型复核。
+- 中文终稿可以混合展示译文和英文原文。真实需求标准化、英文术语召回和中文说明语义保真仍需用内网数据与模型复核。
 - 七个 Domain 和 21 条调查指南是当前评审基线。正式领域划分、动态核查粒度和真实跨组件影响仍须依据内网资料和评审复核。 [动态 Checklist 规格](specs/v1/dynamic-checklist.md)
 - V2 记录领域专家架构候选。领域边界、数量和调度机制等待内网资料与案例验证。BOE/PROD 与功能领域的映射将在下一轮架构讨论中评估，相关 Specialist 可按职责复用 V1 的独立背景提示词。 [BOE 与 PROD 背景](domain/boe-prod-context.md) · [V2 领域专家架构](specs/v2/README.md)
 

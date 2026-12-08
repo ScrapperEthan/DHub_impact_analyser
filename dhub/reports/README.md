@@ -6,8 +6,8 @@
 
 1. [impact.py](impact.py) 的 `Report` 定义当前支持度、影响、回归场景和 Checklist 草稿。Main 在调查结束后用独立消息生成英文评估。输入含 Findings、证据索引和选读窗口。格式或语言错误可修复一次，输出长度停止可在英文阶段余量充足时精简重试一次。
 2. `ground_report()` 用本次运行的证据表过滤无效引用，移除找不到的关联，并降低缺证结论的确定性。[checklist.py](checklist.py) 保留具体核查，补齐七个 Domain 的调查覆盖。后端按实际条目和有效依据计算状态、计数、四类雷达及待签字状态。
-3. [localization.py](localization.py) 的 `render_assessment()` 复制已校验结果。英文直接呈现。中文只替换允许字段里的摘要、结论、条件、建议和其他说明。字段路径必须完整匹配，说明中的受保护字面值须保留。
-4. `RunStore` 把英文评估、终稿及证据存入同一条运行。中文生成失败时，报告提供已校验的英文内容并标记 `localization_status: failed`。本地化校验给出错误类型、缺失字段路径或受影响字段，非法多余路径记录数量。 [运行存储](../store/README.md)
+3. [localization.py](localization.py) 的 `render_assessment()` 复制已校验结果。英文直接呈现。中文按获准路径采用非空译文。缺失、空白或类型不符的字段沿用英文，额外字段跳过。缩写、数字、标点和语言的差异均可交付，译文保真由写作指引和人工评审负责。
+4. `RunStore` 把英文评估、终稿及证据存入同一条运行。中文调用失败或该次调用未返回任何可用说明时，报告提供已校验的英文内容并标记 `localization_status: failed`，Trace 记录阶段和错误类型。 [运行存储](../store/README.md)
 
 [Main](../agents/main.py) 发起在线中文说明的无工具调用。[demo.py](demo.py) 生成离线 Frequency Cap 评估及对应中文说明，[locale.py](locale.py) 管理支持的语言和系统缺口文案。英文 Checklist、原始需求引文和来源定位可用于两版对照。 [语言与字段规则](../../docs/specs/v1/language.md)
 
