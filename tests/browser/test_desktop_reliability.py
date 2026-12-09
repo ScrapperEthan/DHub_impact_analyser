@@ -20,7 +20,7 @@ from dhub.llm import OpenAIChat
 from dhub.reports.demo import DEMO_REQUIREMENT, DEMO_REQUIREMENT_ZH
 from dhub.store import RunStore
 from tests.http_fixture import FinalReplyFailure, live_http
-from tests.test_poc import ChatGateway
+from tests.gateway_fixture import ChatGateway
 
 
 SESSION_KEY = "dhub.chat.sessions.v1"

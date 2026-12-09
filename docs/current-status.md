@@ -2,7 +2,7 @@
 
 - 更新日期：2026-12-09
 - 当前阶段：DHUB-005 A1–A8 完成本地实施与全量回归，A9 待内网复测。DHUB-006 中文报告已逐字段合并并通过本地回归，待内网复测。DHUB-004 阶段 A 的原故障路径及代理联调仍待内网复测。DHUB-007 报告下载（HTML / JSON）本地验证通过，待内网确认下载策略和分享规则。 [DHUB-005](ledger/2026-12-08-output-token-limit-evidence-handoff.md) · [DHUB-006](ledger/2026-12-08-chinese-localization-literals.md) · [DHUB-004](ledger/2026-12-08-chat-report-failure-diagnostics.md) · [DHUB-007](ledger/2026-12-09-report-export-poc.md)
-- 本地验证基线：Agents 与 Web 接口拆分（`eae209d` 拆 Runtime，`8a20ea2` 拆 Main，下一个提交拆 `app.py`）。2026-12-09 每步拆分后跑全量 Python、JS 和桌面 Chrome，并与拆分前的代码比对运行输出。DHUB-007 的验收基线为 `047e772`。DHUB-005、DHUB-006 的专项复验基线为 `9e3a917` 加 DHUB-006 改动。 [DHUB-007 验收](ledger/2026-12-09-report-export-poc.md#2026-12-09-本地实施) · [DHUB-005 验收](ledger/2026-12-08-output-token-limit-evidence-handoff.md#6-验收实施者回填实际结果) · [DHUB-006 验证](ledger/2026-12-08-chinese-localization-literals.md#验证结果)
+- 本地验证基线：Agents 与 Web 接口拆分（`eae209d` 拆 Runtime，`8a20ea2` 拆 Main，`8d9e675` 拆 `app.py`，下一个提交按主题拆分 `tests/test_poc.py`）。2026-12-09 每步拆分后跑全量 Python、JS 和桌面 Chrome。代码拆分还与拆分前的代码比对运行输出，测试拆分核对测试名单。DHUB-007 的验收基线为 `047e772`。DHUB-005、DHUB-006 的专项复验基线为 `9e3a917` 加 DHUB-006 改动。 [DHUB-007 验收](ledger/2026-12-09-report-export-poc.md#2026-12-09-本地实施) · [DHUB-005 验收](ledger/2026-12-08-output-token-limit-evidence-handoff.md#6-验收实施者回填实际结果) · [DHUB-006 验证](ledger/2026-12-08-chinese-localization-literals.md#验证结果)
 - V0 内网交接文档基线：`b21bf19`，包含 V0 验收范围、桌面端约定和内网交接说明。
 
 本文是项目动态进度的统一入口。区分本地已实现、自动化测试通过、内网已验证和待确认。需求范围、接口契约和未来路线图分别见 [PoC Requirements](specs/v0/poc-requirements.md)、[Expected Tools](contracts/expected-tools.md) 和 [Roadmap](README.md#版本路线图)。
@@ -28,8 +28,8 @@
 | Web UI 与存储 | 桌面端分析和聊天经有界队列使用一个 worker。Report 从 SQLite 按 ID 与游标回放，Chat 浏览器保存问题、终态和受限调查摘要。两条流有静默保活和关联诊断。 [API 契约](contracts/api-ui-trace.md) |
 | 报告下载 | 已实现（本地）。分析页对已进入终态且有报告的当前运行提供 HTML 和 JSON 下载，在浏览器内完成，不新增接口或依赖。HTML 为内嵌样式、无脚本的单文件，JSON 为原始 `report`。 [页面要求](contracts/api-ui-trace.md#页面要求) · [DHUB-007](ledger/2026-12-09-report-export-poc.md) |
 | 模型适配 | offline、Responses、Chat Completions。两种在线适配器的单次输出上限默认 32768，站点和环境变量可显式覆盖。 [模型设置](../dhub/config/README.md#模型设置) |
-| 自动化测试 | 2026-12-09 全量 Python 78/78，JS 6/6。依赖检查通过。Agents 和 Web 接口拆分后复跑结果相同。离线中英文、非样例需求、离线 Chat、在线 Chat 和四种模拟网关报告共 9 个场景，与拆分前比对报告、Trace 事件和网关调用，除随机请求 ID 外逐项一致。接口拆分另比对 31 个 HTTP 用例，包括 OpenAPI、页面与静态资源、校验和版本冲突错误、诊断头、事件分页与流式回放，结果完全一致。 [测试记录](ledger/2026-12-09-report-export-poc.md#验收结果) |
-| 桌面端验收 | 2026-12-09 Chrome 1440 × 900 跑 20/20，Agents 两步拆分和 Web 接口拆分后各复跑一次，均为 20/20。验证树形折叠、证据焦点、模型诊断、历史回放、中文展示、英文回退，以及报告下载与离线打开。 [测试入口](../tests/README.md#运行可靠性验收) |
+| 自动化测试 | 2026-12-09 全量 Python 78/78，JS 6/6。依赖检查通过。Agents 和 Web 接口拆分后复跑结果相同。`tests/test_poc.py`（1328 行）按主题拆成 7 个测试文件，模拟网关和 Report 运行辅助移到 `tests/gateway_fixture.py`、`tests/run_fixture.py`，预算用例并入 `test_run_budget.py`。拆分后 78 个测试名称与拆分前一致，全部通过。离线中英文、非样例需求、离线 Chat、在线 Chat 和四种模拟网关报告共 9 个场景，与拆分前比对报告、Trace 事件和网关调用，除随机请求 ID 外逐项一致。接口拆分另比对 31 个 HTTP 用例，包括 OpenAPI、页面与静态资源、校验和版本冲突错误、诊断头、事件分页与流式回放，结果完全一致。 [测试记录](ledger/2026-12-09-report-export-poc.md#验收结果) |
+| 桌面端验收 | 2026-12-09 Chrome 1440 × 900 跑 20/20，Agents 两步拆分、Web 接口拆分和测试拆分后各复跑一次，均为 20/20。验证树形折叠、证据焦点、模型诊断、历史回放、中文展示、英文回退，以及报告下载与离线打开。 [测试入口](../tests/README.md#运行可靠性验收) |
 
 2026-12-07 Communication & Writing V2：以 `0b932eb` 为基线，在已有未提交改动上更新 Prompt、三个加载入口、测试及文档。本地虚拟环境执行 `unittest discover -s tests -v`，56/56 通过（52.552 秒）；模拟网关验证加载顺序、无额外 Writer、英文收尾、中文回退及原有契约。尚未执行真实模型 A/B、内网案例和 BA/Dev/QA 阅读验收；不将自动化通过视为表达质量已提升。 [写作质量验收](validation/v1-acceptance.md#communication--writing-v21-验收)
 
@@ -59,7 +59,7 @@
 | 12-08 跨渠道频控报告输出截断 | DHUB-005 A1–A8 本地验证通过，A9 待内网 | 查实际生效的 6000 覆盖、模型输出与上下文额度。对比同一需求在 6000 和 32768 下的阶段耗时、实际用量及中英文报告。 [部署复测](deployment/intranet-poc-handoff.md#模型输出额度) |
 | 12-08 中文报告因字面值校验回退 | DHUB-006 本地验证通过，待内网复测 | 重跑原需求，核对中文展示、历史回放及同一次运行的两种报告版本。 [DHUB-006](ledger/2026-12-08-chinese-localization-literals.md) |
 | 报告下载（HTML / JSON） | DHUB-007 本地验证通过，待内网确认 | 在内网桌面浏览器下载一份真实报告，确认下载策略允许 Blob 下载，导出文件可离线打开，并按内网数据分类规则确定分享范围。 [DHUB-007](ledger/2026-12-09-report-export-poc.md) |
-| 最新本地代码同步内网 | 待确认 | 核对本地目录重构、工具契约、内网扩展的合并及目标环境测试。2026-12-09 的拆分移动了 `runtime.py`、`main.py` 和 `app.py` 中的函数。内网若改过这三个文件，需要按 [Agent 模块](../dhub/agents/README.md) 和 [API 模块](../dhub/api/README.md) 的新位置合并。按 logger 名过滤日志的规则要改用 `dhub.api.*` |
+| 最新本地代码同步内网 | 待确认 | 核对本地目录重构、工具契约、内网扩展的合并及目标环境测试。2026-12-09 的拆分移动了 `runtime.py`、`main.py` 和 `app.py` 中的函数。内网若改过这三个文件，需要按 [Agent 模块](../dhub/agents/README.md) 和 [API 模块](../dhub/api/README.md) 的新位置合并。按 logger 名过滤日志的规则要改用 `dhub.api.*`。`tests/test_poc.py` 已拆分，内网新增或改过的测试按 [测试入口](../tests/README.md#按改动选测试) 放入对应文件，模拟网关从 `tests.gateway_fixture` 导入 |
 | 真实 Git 仓库绑定 | 待确认 / 验证 | 核对 `decision-engine-instant-decision-svc` 的 `dev`（或 `origin/dev`）、实际路径、固定 SHA 和原文读取 |
 | 真实 CodeGraph 复用 | 待确认 / 验证 | 复用 MDC Assistant 的 CodeGraph 相关 Tools 和底层查询、索引读取实现，由 DHub 自己调用；不接入或依赖 MDC Assistant 应用本身 |
 | 完整证据链及真实需求质量 | 待验收 | 核对文档页版本、源码行号、图索引身份、影响结论和可回放 Trace |

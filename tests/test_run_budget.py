@@ -11,14 +11,16 @@ from unittest.mock import patch
 
 import httpx
 
-from dhub.agents.runtime import INVESTIGATION_CUTOFF, AgentRuntime, RunBudget
+from dhub.agents.runtime import INVESTIGATION_CUTOFF, SHARED_LOOKUP_TOOLS, TOOL_LIMIT, AgentRuntime, RunBudget
 from dhub.analyzer import analyze
 from dhub.config import LLMConfig, Settings
 from dhub.llm import LLMError
 from dhub.llm.local_responses import LocalResponses
 from dhub.llm.openai_chat import OpenAIChat
 from dhub.llm.types import ChatResult
+from dhub.reports.demo import DEMO_REQUIREMENT
 from dhub.sources.manager import Sources
+from tests.gateway_fixture import HANDOFF, ChatGateway, tool_request
 
 
 ONLINE = LLMConfig(provider="openai_chat")
@@ -504,3 +506,91 @@ class RunBudgetTest(unittest.TestCase):
         self.assertEqual(error.exception.code, "gateway_http")
         for private in ("private prompt", "private source text", "test-secret"):
             self.assertNotIn(private, str(error.exception))
+
+
+class AgentBudgetTest(unittest.TestCase):
+    def test_deadline_defaults_to_ten_minutes_and_accepts_the_configured_limit(self):
+        with patch("dhub.agents.budget.monotonic", return_value=10):
+            self.assertEqual(RunBudget.start(Settings()).deadline, 610)
+            self.assertEqual(RunBudget.start(Settings(run_timeout=3600)).deadline, 3610)
+            self.assertEqual(RunBudget.start(Settings(run_timeout=70)).deadline, 80)
+
+    def test_fifty_source_tools_across_thirteen_delegations(self):
+        delegations = 0
+        refused = 0
+
+        def chat(messages, tools, *, timeout):
+            nonlocal delegations, refused
+            prompt = messages[0]["content"]
+            if "\nPhase: report\n" in prompt:
+                return ChatResult(ChatGateway._json_message({"report": {
+                    "requirement_summary": DEMO_REQUIREMENT, "summary": "Summarized evidence collected within budget.",
+                }}), {})
+            if "# Impact investigation handoff" in prompt:
+                if not any(tool["function"]["name"] == "investigate_domain" for tool in tools or []):
+                    self.assertEqual(refused, 2)
+                    self.assertEqual({tool["function"]["name"] for tool in tools}, {"update_plan"} | SHARED_LOOKUP_TOOLS)
+                    return ChatResult(ChatGateway._json_message(HANDOFF), {})
+                delegations += 1
+                calls = [tool_request("investigate_domain", {"question": "Check the document catalog"}, f"delegate-{delegations}")]
+            elif messages[-1]["role"] == "tool":
+                refused += sum(json.loads(message["content"]).get("error") == "budget_exhausted" for message in messages[3:])
+                return ChatResult(ChatGateway._json_message({"coverage": ["Checked the catalog"]}), {})
+            else:
+                calls = [tool_request("list_documents", {"limit": 1}, f"read-{index}") for index in range(4)]
+            return ChatResult({"role": "assistant", "content": None, "tool_calls": calls}, {})
+
+        events = []
+        settings = Settings(llm=LLMConfig(provider="openai_chat"))
+        with patch("dhub.agents.runtime.create_client", return_value=SimpleNamespace(chat=chat)):
+            status, report, _ = analyze(settings, DEMO_REQUIREMENT, events.append, lambda snapshot: None)
+        self.assertEqual(status, "partial")
+        self.assertEqual(delegations, 13)
+        self.assertEqual(len([event for event in events if event["type"] == "tool.started"]), 50)
+        self.assertIn(TOOL_LIMIT, report["open_questions"])
+
+    def test_run_timeout_preserves_evidence_during_a_blocked_model_call(self):
+        script = iter([
+            {"role": "assistant", "content": None, "tool_calls": [
+                tool_request("investigate_code", {"question": "Locate the Frequency Cap implementation"}),
+            ]},
+            {"role": "assistant", "content": None, "tool_calls": [
+                tool_request("read_file", {"repo_id": "fixture-decision", "path": "decision/frequency.py"}),
+            ]},
+            ChatGateway._json_message({"coverage": ["Checked the code"], "evidence_ids": ["E1"]}),
+        ])
+        blocked, release = Event(), Event()
+
+        def chat(messages, tools, *, timeout):
+            if "\nPhase: report\n" in messages[0]["content"]:
+                self.assertIsNone(tools)
+                data = json.loads(messages[1]["content"])
+                self.assertEqual([entry["evidence_id"] for entry in data["evidence_index"]], ["E1"])
+                return ChatResult(ChatGateway._json_message({"report": {
+                    "requirement_summary": "Change Frequency Cap",
+                    "summary": "The shared code was located before the investigation timed out.",
+                    "current_support": {"status": "change_required", "evidence_ids": ["E1"]},
+                }}), {})
+            response = next(script, None)
+            if response is None:
+                blocked.set()
+                self.assertTrue(release.wait(5), "Analysis waited for a stalled gateway")
+                response = {"role": "assistant", "content": "late response"}
+            return ChatResult(response, {})
+
+        settings = Settings(run_timeout=3, report_reserved_seconds=0.8, llm=LLMConfig(provider="openai_chat"))
+        events = []
+        try:
+            with patch("dhub.agents.runtime.create_client", return_value=SimpleNamespace(chat=chat)):
+                start = time.monotonic()
+                status, report, _ = analyze(settings, DEMO_REQUIREMENT, events.append, lambda snapshot: None)
+                self.assertLess(time.monotonic() - start, 5)
+            self.assertTrue(blocked.is_set())
+            self.assertEqual(status, "partial")
+            self.assertEqual(report["report_status"], "completed")
+            self.assertIn("The investigation reached its time limit.", report["open_questions"])
+            evidence, = report["evidence"]
+            self.assertEqual(evidence["path"], "decision/frequency.py")
+            self.assertEqual(events[-1]["type"], "agent.finished")
+        finally:
+            release.set()

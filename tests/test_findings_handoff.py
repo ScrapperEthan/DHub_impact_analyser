@@ -14,7 +14,7 @@ from dhub.config import LLMConfig, Settings
 from dhub.llm import OpenAIChat
 from dhub.sources.manager import Sources
 from dhub.store import RunStore
-from tests.test_poc import ChatGateway, tool_request
+from tests.gateway_fixture import ChatGateway, tool_request
 
 
 DOC_TEXT = "Frequency Cap checks how many contacts there would be after the proposed contact."
