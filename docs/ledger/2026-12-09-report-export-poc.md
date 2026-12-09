@@ -58,7 +58,7 @@ JSON 直接序列化已保存的 report 对象（JSON.stringify(report, null, 2)
 
 ### 2026-12-09 本地实施
 
-基线 `9afac0d` 加工作区改动，尚未提交。只改前端和测试。后端、API、SQLite Schema、报告 Schema、Agent、Prompt、LLM 和依赖均未改动。`config/assets.py` 用 `rglob` 收录 `static/` 下的文件，已核对会包含新脚本，未修改。
+基线 `9afac0d`，提交为 `047e772`。只改前端和测试。后端、API、SQLite Schema、报告 Schema、Agent、Prompt、LLM 和依赖均未改动。`config/assets.py` 用 `rglob` 收录 `static/` 下的文件，已核对会包含新脚本，未修改。
 
 | 文件 | 改动 |
 | --- | --- |

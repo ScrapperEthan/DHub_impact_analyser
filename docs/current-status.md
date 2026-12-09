@@ -2,7 +2,7 @@
 
 - 更新日期：2026-12-09
 - 当前阶段：DHUB-005 A1–A8 完成本地实施与全量回归，A9 待内网复测。DHUB-006 中文报告已逐字段合并并通过本地回归，待内网复测。DHUB-004 阶段 A 的原故障路径及代理联调仍待内网复测。DHUB-007 报告下载（HTML / JSON）本地验证通过，待内网确认下载策略和分享规则。 [DHUB-005](ledger/2026-12-08-output-token-limit-evidence-handoff.md) · [DHUB-006](ledger/2026-12-08-chinese-localization-literals.md) · [DHUB-004](ledger/2026-12-08-chat-report-failure-diagnostics.md) · [DHUB-007](ledger/2026-12-09-report-export-poc.md)
-- 本地验证基线：`9afac0d` 加 DHUB-007 工作区改动（未提交）。2026-12-09 在此基线上跑全量 Python、JS 和桌面 Chrome。DHUB-005、DHUB-006 的专项复验基线为 `9e3a917` 加 DHUB-006 改动。 [DHUB-007 验收](ledger/2026-12-09-report-export-poc.md#2026-12-09-本地实施) · [DHUB-005 验收](ledger/2026-12-08-output-token-limit-evidence-handoff.md#6-验收实施者回填实际结果) · [DHUB-006 验证](ledger/2026-12-08-chinese-localization-literals.md#验证结果)
+- 本地验证基线：`047e772`（DHUB-007）。2026-12-09 在提交前的同一份代码上跑全量 Python、JS 和桌面 Chrome。DHUB-005、DHUB-006 的专项复验基线为 `9e3a917` 加 DHUB-006 改动。 [DHUB-007 验收](ledger/2026-12-09-report-export-poc.md#2026-12-09-本地实施) · [DHUB-005 验收](ledger/2026-12-08-output-token-limit-evidence-handoff.md#6-验收实施者回填实际结果) · [DHUB-006 验证](ledger/2026-12-08-chinese-localization-literals.md#验证结果)
 - V0 内网交接文档基线：`b21bf19`，包含 V0 验收范围、桌面端约定和内网交接说明。
 
 本文是项目动态进度的统一入口。区分本地已实现、自动化测试通过、内网已验证和待确认。需求范围、接口契约和未来路线图分别见 [PoC Requirements](specs/v0/poc-requirements.md)、[Expected Tools](contracts/expected-tools.md) 和 [Roadmap](README.md#版本路线图)。
