@@ -1,6 +1,7 @@
 """Code agent for pinned repositories, dependencies, configuration and tests."""
 
-from .runtime import AgentRuntime, State, load_system_prompt
+from .model_io import load_system_prompt
+from .runtime import AgentRuntime, State
 
 class CodeInvestigator:
     agent_id = "code"

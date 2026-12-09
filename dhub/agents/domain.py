@@ -1,6 +1,7 @@
 """Domain agent for business rules, process steps and Confluence evidence."""
 
-from .runtime import AgentRuntime, State, load_system_prompt
+from .model_io import load_system_prompt
+from .runtime import AgentRuntime, State
 
 class DomainKnowledgeInvestigator:
     agent_id = "domain"

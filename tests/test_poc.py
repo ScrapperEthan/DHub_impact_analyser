@@ -943,7 +943,7 @@ class ProjectRepositoryTest(unittest.TestCase):
 
 class AgentBudgetTest(unittest.TestCase):
     def test_deadline_defaults_to_ten_minutes_and_accepts_the_configured_limit(self):
-        with patch("dhub.agents.runtime.monotonic", return_value=10):
+        with patch("dhub.agents.budget.monotonic", return_value=10):
             self.assertEqual(RunBudget.start(Settings()).deadline, 610)
             self.assertEqual(RunBudget.start(Settings(run_timeout=3600)).deadline, 3610)
             self.assertEqual(RunBudget.start(Settings(run_timeout=70)).deadline, 80)

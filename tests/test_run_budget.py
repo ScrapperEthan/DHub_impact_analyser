@@ -80,7 +80,7 @@ class RunBudgetTest(unittest.TestCase):
             if on_event:
                 on_event(event, clock)
 
-        with patch("dhub.agents.runtime.monotonic", clock), patch("dhub.analyzer._prepare_sources", prepare), \
+        with patch("dhub.agents.budget.monotonic", clock), patch("dhub.analyzer._prepare_sources", prepare), \
                 patch("dhub.agents.runtime.create_client", return_value=SimpleNamespace(chat=chat)):
             original = "把频控限制从 3 改为 2。" if locale == "zh-CN" else REQUIREMENT
             result = analyze(settings, original, emit, snapshots.append, locale=locale)
@@ -108,7 +108,7 @@ class RunBudgetTest(unittest.TestCase):
                     with self.subTest(name=name, value=value), patch.dict(env, {name: value}), \
                             self.assertRaisesRegex(ValueError, name.removeprefix("DHUB_") if "LLM" in name else name):
                         Settings.from_env()
-        with patch("dhub.agents.runtime.monotonic", return_value=100):
+        with patch("dhub.agents.budget.monotonic", return_value=100):
             settings = Settings(llm=ONLINE)
             chinese = RunBudget.start(settings, "zh-CN")
             english = RunBudget.start(settings, "en")

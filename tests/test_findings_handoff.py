@@ -78,7 +78,7 @@ class FindingsHandoffTests(unittest.TestCase):
         self.assertEqual(other.call_tool("main", "chat", own_lookup, "read_evidence", {"evidence_id": "E1"})["error"],
                          "evidence_not_found")
         self.assertEqual(other.call_tool("main", "chat", own_lookup, "list_evidence", {})["total"], 0)
-        with patch("dhub.agents.runtime.monotonic", return_value=other.budget.deadline):
+        with patch("dhub.agents.budget.monotonic", return_value=other.budget.deadline):
             self.assertEqual(other.call_tool("main", "chat", own_lookup, "list_evidence", {})["error"], "budget_exhausted")
 
     def test_default_handoff_prioritizes_task_and_other_findings_remain_discoverable(self):

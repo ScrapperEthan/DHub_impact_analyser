@@ -1,6 +1,6 @@
 # Prompts
 
-[load_system_prompt()](../agents/runtime.py) 先读 [common.md](common.md) 和 [glossary.md](glossary.md)，提供证据规则、Decision Process Baseline 和术语。在线 Main 还读取 [BOE/PROD 背景](boe-prod-context.md)，用当次证据核对配置、Promotion、模拟与生产执行。
+[load_system_prompt()](../agents/model_io.py) 先读 [common.md](common.md) 和 [glossary.md](glossary.md)，提供证据规则、Decision Process Baseline 和术语。在线 Main 还读取 [BOE/PROD 背景](boe-prod-context.md)，用当次证据核对配置、Promotion、模拟与生产执行。
 
 ## V1 加载顺序
 

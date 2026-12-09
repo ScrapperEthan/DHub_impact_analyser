@@ -372,6 +372,6 @@ Hybrid RAG 是 search_documents 的后端升级，不需要把关键词检索和
 | Code 六个工具 | [Code 注册](../../dhub/tools/code.py) · [Code Investigator](../../dhub/agents/code.py) | 绑定 Git/CodeGraph 快照并暴露调查工具 |
 | 单项工具与共用逻辑 | [工具文件列表](#1-tool-overview) · [sources/utils.py](../../dhub/sources/utils.py) · [tools/utils/](../../dhub/tools/utils/) | 每个工具一个实现文件；数据源共用路径、匹配、读取逻辑与工具专用分页、范围检查、派单逻辑分开 |
 | 工具注册和模型输入 | [registry.py](../../dhub/tools/registry.py) | 从工具函数签名和文档字符串建立 `StructuredTool` |
-| Tool calling、证据、Trace、预算 | [runtime.py](../../dhub/agents/runtime.py) | `AgentRuntime.investigate`、`call_tool` |
+| Tool calling、证据、Trace、预算 | [runtime.py](../../dhub/agents/runtime.py) · [tool_output.py](../../dhub/agents/tool_output.py) · [budget.py](../../dhub/agents/budget.py) | `AgentRuntime.investigate`、`call_tool`，工具 Trace 摘要与失败分类，`RunBudget` |
 
 十个资料工具的本地实现或适配契约见上表。真实仓库及复用版 CodeGraph 的接入和验收属于 V0。V1 沿用这些调查工具，Hybrid RAG 根据真实案例的漏检情况另行评估。 [当前状态](../current-status.md) · [交接与验收](../deployment/intranet-poc-handoff.md)

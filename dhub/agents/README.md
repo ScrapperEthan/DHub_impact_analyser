@@ -8,7 +8,10 @@ Main 决定查什么、何时补查、如何交付。Domain 和 Code 负责取�
 | [domain.py](domain.py) | 核对文档中的业务规则、例外、版本差异和代码线索 |
 | [code.py](code.py) | 核对指定提交的实现、配置、调用依赖和现有测试 |
 | [planning.py](planning.py) | 校验计划目标、范围、任务 ID、状态和公开备注 |
-| [runtime.py](runtime.py) | 加载提示词、执行模型和工具调用、控制时限，登记证据、共享查询和 Trace |
+| [runtime.py](runtime.py) | `AgentRuntime` 执行模型和工具调用，登记证据、共享查询和 Trace，每次模型调用前附上剩余预算 |
+| [budget.py](budget.py) | `RunBudget` 计算各阶段截止时间，`run_before_deadline()` 限制外部调用时长，`phase_issue()` 记录阶段诊断 |
+| [model_io.py](model_io.py) | 加载提示词，编码和解析 JSON，归一 Token 用量，把长度截断映射为错误码 |
+| [tool_output.py](tool_output.py) | 生成工具调用的 Trace 摘要、失败分类、恢复提示、检索历史和覆盖记录 |
 | [findings.py](findings.py) | 保留结构化发现和证据定位，挑选与派单相关的已知结论 |
 | [dispatch.py](dispatch.py) | 为 Chat 和 Report 限制排队容量和等待时间，跟踪活跃任务，用单 worker 执行并提供请求日志关联 |
 
@@ -26,7 +29,7 @@ Main 决定查什么、何时补查、如何交付。Domain 和 Code 负责取�
 
 一次请求最多执行 50 次实际资料工具调用。在线 Main 的调查派单与计划更新分别计数，各最多 50 次尝试。在线 Investigator 每次派单最多尝试 8 次资料工具。共享查询另计，每次派单最多 4 次、同次运行最多 24 次，含英文评估前的证据复读。`RunBudget` 从快照准备起计时，默认总时限 600 秒。在线分析为英文评估预留 60 秒，中文请求再预留 40 秒。Chat 和离线 Demo 使用总时限。 [配置](../config/README.md)
 
-`AgentRuntime.chat()` 在当前发送的 system 消息副本附上阶段、总剩余时间和实际剩余计数。准备、标准化、Main 和 Investigator 共享调查截止时间。临近截止时停止新派单、资料工具和模型计划更新。工作线程只执行外部调用，Runtime 在调用线程接收及时返回的结果并登记证据和 Trace。适配器可继续执行已超时的操作，迟到结果会被丢弃。
+`AgentRuntime.chat()` 在当前发送的 system 消息副本附上阶段、总剩余时间和实际剩余计数。准备、标准化、Main 和 Investigator 共享调查截止时间。临近截止时停止新派单、资料工具和模型计划更新。工作线程只执行外部调用，Runtime 在调用线程接收及时返回的结果并登记证据和 Trace。适配器可继续执行已超时的操作，迟到结果会被丢弃。Agent 代码都经 `budget.now()` 读时间，测试 patch `dhub.agents.budget.monotonic` 即可用同一个可控时钟驱动整次运行。
 
 调查到期时闭合开放任务，将已取得的计划、Findings、证据索引和缺口交给英文评估。Main 在无工具生成前按需读取最多六个指定证据窗口。英文阶段内可做一次格式修复，遇到输出长度停止且余量充足时可做一次精简重试。中文阶段保留预留时间和已校验的英文评估。`llm.finished` 记录单次往返、输出上限和可用 Token，`phase.issue` 记录阶段诊断。 [报告证据与本地化](../reports/README.md) · [API 状态字典](../../docs/contracts/api-ui-trace.md)
 

@@ -1,19 +1,14 @@
-"""Shared tool execution, prompt loading and evidence tracking for the three agents."""
+"""AgentRuntime: tool execution, evidence registry, model calls and Trace shared by the three agents.
 
-import json
+Run deadlines live in budget.py, model message helpers in model_io.py and tool Trace summaries in tool_output.py.
+"""
+
 import logging
 import re
 from collections import defaultdict, deque
 from collections.abc import Callable
-from concurrent.futures import Future
 from contextlib import contextmanager
-from contextvars import copy_context
-from dataclasses import dataclass
-from hashlib import sha256
-from pathlib import Path
-from threading import Thread
-from time import monotonic
-from typing import TYPE_CHECKING, Literal, TypedDict, TypeVar
+from typing import TYPE_CHECKING, TypedDict, TypeVar
 from uuid import uuid4
 
 from langchain_core.utils.function_calling import convert_to_openai_tool
@@ -21,7 +16,6 @@ from pydantic import ValidationError
 
 from ..config import Settings
 from ..llm import LLMError, create_client
-from ..llm.types import LIMIT_CODES, ChatResult
 from ..sources.utils import SourceError, relative_path
 from ..tools.list_evidence import create_list_evidence_tool
 from ..tools.list_findings import create_list_findings_tool
@@ -30,218 +24,34 @@ from ..tools.read_evidence import create_read_evidence_tool
 from ..tools.registry import ToolDefinition, build_toolset
 from ..tools.utils.language import has_non_english_prose
 from ..tools.utils.paging import bounded_size
+from .budget import TIME_LIMIT, TIMEOUT_CODES, Phase, RunBudget, RunDeadlineExceeded, now, phase_issue, run_before_deadline
 from .findings import compact_finding, evidence_locator, relevant_findings
+from .model_io import as_json, json_object, response_limit_error, token_usage
+from .tool_output import (
+    GRAPH_TOOLS, SEARCH_TOOLS, TOOL_ERROR_FIELDS, classify_failure, coverage_entry, failure_result, incomplete_source,
+    search_entry, summarize_result,
+)
 
 if TYPE_CHECKING:
     from ..sources.manager import Sources
 
 log = logging.getLogger(__name__)
-PROMPT_DIR = Path(__file__).parent.parent / "prompts"
+T = TypeVar("T")
 MAX_RUN_TOOLS = 50
 MAX_INVESTIGATOR_TOOLS = 8
 MAX_DELEGATIONS = 50
 MAX_SHARED_LOOKUPS = 24
 MAX_INVESTIGATOR_LOOKUPS = 4
 SHARED_LOOKUP_TOOLS = {"list_evidence", "read_evidence", "list_findings"}
-SEARCH_TOOLS = {"search_code", "search_documents"}
-GRAPH_TOOLS = {"codegraph_explore", "codegraph_read_result"}
 MAX_SEARCH_HISTORY = 8
-TIME_LIMIT = "The run reached its time limit."
 INVESTIGATION_CUTOFF = "The investigation stopped near its time limit."
 TOOL_LIMIT = f"The run reached the limit of {MAX_RUN_TOOLS} source tool calls."
 BUDGET_MESSAGE = "No call budget or time remains for this request. Finish from existing evidence and state the gap."
 SHARED_LOOKUP_LIMIT = "The shared findings and evidence lookup budget is exhausted."
-DEFAULT_HINT = "Adjust the arguments or use another source tool, or record the gap."
-RECOVERY_HINTS = {
-    "english_query_required": "Rephrase the query using English glossary terms and retry. Keep exact code identifiers.",
-    "invalid_arguments": "Correct the arguments against the tool schema and retry once.",
-    "invalid_read_size": "Use the max_chars range in the error message or omit max_chars. Read a narrower line range and use the returned continuation offsets for larger files.",
-    "invalid_path": "Use a repository-relative path from search_code or list_files.",
-    "file_not_found": "Find the path with list_files or search_code before reading.",
-    "document_not_found": "Use page_id and version from list_documents or search_documents.",
-    "section_not_found": "Search the page for a section_id or read the whole page.",
-    "ambiguous_section": "Search the page and read by section_id.",
-    "source_too_large": "Read a narrower line range or search for the relevant lines.",
-    "unsupported_encoding": "The source is not UTF-8 text. Use another source and record the gap.",
-    "timeout": "Narrow the query or path scope before retrying.",
-    "source_timeout": "Narrow the query or path scope before retrying.",
-    "repository_unavailable": "This repository cannot be read in this run. Use other sources and record the gap.",
-    "repository_not_found": "Use a repo_id from the snapshot.",
-    "git_read_failed": "Check the path and revision from the snapshot, then use other sources if it persists.",
-    "knowledge_unavailable": "The Confluence snapshot is unavailable. Record the gap.",
-    "graph_result_not_found": "Use a result_id returned by codegraph_explore in this run.",
-    "evidence_not_found": "Use list_evidence to find an evidence ID in this run.",
-    "invalid_evidence_offset": "Use next_offset to page the saved window or the source continuation to read beyond it.",
-}
 VERBATIM_FINDING_FIELDS = frozenset({
     "excerpt", "quote", "source_quote", "path", "symbol", "page_id", "section_id", "repo_id",
     "possible_identifiers", "config_keys",
 })
-T = TypeVar("T")
-Phase = Literal["preparation", "normalization", "investigation", "report", "localization"]
-TIMEOUT_CODES = {"global_timeout", "phase_timeout", "call_timeout"}
-OUTPUT_LENGTH_CODES = {"output_token_limit", "ambiguous_token_limit", "token_limit"}
-
-
-def token_usage(usage: dict) -> dict[str, int]:
-    """Normalise Chat Completions and Responses usage fields when the gateway reports them."""
-    if not isinstance(usage, dict):
-        return {}
-    details = [usage[key] for key in ("completion_tokens_details", "output_tokens_details")
-               if isinstance(usage.get(key), dict)]
-    fields = {
-        "input": (usage.get("prompt_tokens"), usage.get("input_tokens")),
-        "output": (usage.get("completion_tokens"), usage.get("output_tokens")),
-        "total": (usage.get("total_tokens"),),
-        "reasoning": (usage.get("reasoning_tokens"), *(item.get("reasoning_tokens") for item in details)),
-    }
-    counts = {}
-    for name, candidates in fields.items():
-        value = next((item for item in candidates if type(item) is int and item >= 0), None)
-        if value is not None:
-            counts[name] = value
-    return counts
-
-
-def response_limit_error(result: ChatResult, usage: dict[str, int], limit: int) -> LLMError:
-    reason = result.incomplete_reason or result.finish_reason
-    code = LIMIT_CODES.get(reason) if isinstance(reason, str) else None
-    if code is None:
-        if reason is None:
-            code = "token_limit"  # Older adapters only report the truncation flag.
-        elif reason == "length" and usage.get("output", 0) >= limit:
-            code = "output_token_limit"
-        else:
-            code = "ambiguous_token_limit"
-    return LLMError({
-        "context_limit": "The request exceeded the model context window.",
-        "output_token_limit": "The model response reached its output token limit.",
-        "ambiguous_token_limit": "The gateway stopped at a length limit without identifying output or context as the cause.",
-        "token_limit": "The model adapter reported a truncated response.",
-    }[code], code=code)
-
-
-class RunDeadlineExceeded(TimeoutError):
-    pass
-
-
-def load_system_prompt(*names: str) -> str:
-    return "\n\n".join(
-        (PROMPT_DIR / filename).read_text(encoding="utf-8").strip()
-        for filename in ("common.md", "glossary.md", *names)
-    )
-
-
-def as_json(value) -> str:
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
-
-
-def json_object(content: str | None) -> dict:
-    text = (content or "").strip()
-    if text.startswith("```") and text.endswith("```") and "\n" in text:
-        text = text.split("\n", 1)[1][:-3].strip()
-    try:
-        value = json.loads(text)
-    except (ValueError, RecursionError):
-        raise LLMError("The model did not return a valid JSON object.", code="invalid_json") from None
-    if not isinstance(value, dict):
-        raise LLMError("The model response must be a JSON object.", code="invalid_json")
-    return value
-
-
-@dataclass(frozen=True)
-class RunBudget:
-    started_at: float
-    deadline: float
-    report_reserve: float
-    localization_reserve: float
-
-    @classmethod
-    def start(cls, settings: Settings, locale: str | None = None) -> "RunBudget":
-        report, localization = settings.report_reserves(locale)
-        start = monotonic()
-        return cls(start, start + settings.run_timeout, report, localization)
-
-    def phase_deadline(self, phase: Phase) -> float:
-        if phase == "localization":
-            return self.deadline
-        english_deadline = self.deadline - self.localization_reserve
-        if phase == "report":
-            return english_deadline
-        return english_deadline - self.report_reserve
-
-    def model_deadline(self, phase: Phase) -> float:
-        reserve = {"report": self.report_reserve, "localization": self.localization_reserve}.get(phase, 0)
-        # Leave time inside each reserved phase for validation and terminal writes.
-        return self.phase_deadline(phase) - min(1.0, reserve / 10)
-
-    def remaining(self, phase: Phase, now: float) -> float:
-        return max(0.0, self.phase_deadline(phase) - now)
-
-    def timeout(self, phase: Phase, now: float | None = None) -> LLMError:
-        now = monotonic() if now is None else now
-        if now >= self.deadline:
-            return LLMError(TIME_LIMIT, code="global_timeout")
-        label = {
-            "preparation": "Source preparation", "normalization": "Requirement normalization",
-            "investigation": "The investigation", "report": "The English report", "localization": "Chinese localization",
-        }[phase]
-        return LLMError(f"{label} reached its time limit.", code="phase_timeout")
-
-    def timing(self, phase: Phase, now: float) -> dict[str, int]:
-        return {
-            "remaining_total_ms": round(max(0, self.deadline - now) * 1000),
-            "remaining_phase_ms": round(self.remaining(phase, now) * 1000),
-        }
-
-
-def phase_issue(
-    emit: Callable[[dict], None], budget: RunBudget, phase: Phase, span: str, error: Exception,
-    *, parent: str, reason: str, agent: str = "main", operation: str | None = None, task_id: str | None = None,
-) -> dict:
-    code = getattr(error, "code", "invalid_schema")
-    issue = {"phase": phase, "error_code": code, "error_summary": reason}
-    details = {"exception_type": type(error).__name__, **budget.timing(phase, monotonic())}
-    if operation:
-        details["operation"] = operation
-    emit({
-        **issue, "type": "phase.issue", "agent_id": agent, "span_id": span, "parent_span_id": parent,
-        "status": "timeout" if code in TIMEOUT_CODES else "partial" if code == "investigation_cutoff" else "failed",
-        "output_summary": details,
-        **({"task_id": task_id} if task_id else {}),
-    })
-    log.warning("%s%s (%s) · %s · %s", phase, f"/{operation}" if operation else "", code, reason, details)
-    return issue
-
-
-def run_before_deadline(deadline: float, operation: Callable[..., T], /, *args, **kwargs) -> T:
-    if monotonic() >= deadline:
-        raise RunDeadlineExceeded(TIME_LIMIT)
-    result: Future[T] = Future()
-
-    def invoke() -> None:
-        try:
-            if monotonic() >= deadline:
-                raise RunDeadlineExceeded(TIME_LIMIT)
-            result.set_result(operation(*args, **kwargs))
-        except BaseException as exc:
-            result.set_exception(exc)
-
-    # External reads can block inside an adapter. The caller owns all evidence and Trace writes.
-    Thread(target=copy_context().run, args=(invoke,), daemon=True).start()
-    try:
-        value = result.result(timeout=max(0, deadline - monotonic()))
-    except TimeoutError:
-        if result.done() and monotonic() < deadline:
-            raise
-        raise RunDeadlineExceeded(TIME_LIMIT) from None
-    except Exception:
-        if monotonic() >= deadline:
-            raise RunDeadlineExceeded(TIME_LIMIT) from None
-        raise
-    if monotonic() >= deadline:
-        raise RunDeadlineExceeded(TIME_LIMIT)
-    return value
 
 
 class State(TypedDict, total=False):
@@ -300,7 +110,7 @@ class AgentRuntime:
         return self.tool_count < MAX_RUN_TOOLS and self.remaining() > 0
 
     def has_shared_lookup_budget(self, phase: Phase = "investigation") -> bool:
-        return self.shared_lookup_count < MAX_SHARED_LOOKUPS and self.budget.remaining(phase, monotonic()) > 0
+        return self.shared_lookup_count < MAX_SHARED_LOOKUPS and self.budget.remaining(phase, now()) > 0
 
     def note(self, text: str):
         self._limitation_count += 1
@@ -308,19 +118,19 @@ class AgentRuntime:
             self.limits.append(text)
 
     def remaining(self) -> float:
-        return self.budget.remaining("investigation", monotonic())
+        return self.budget.remaining("investigation", now())
 
     def can_investigate(self) -> bool:
         window = self.budget.phase_deadline("investigation") - self.budget.started_at
         return self.remaining() > min(12, window / 10)
 
     def check_phase(self, phase: Phase) -> None:
-        now = monotonic()
-        if now >= self.budget.phase_deadline(phase):
-            raise self.budget.timeout(phase, now)
+        at = now()
+        if at >= self.budget.phase_deadline(phase):
+            raise self.budget.timeout(phase, at)
 
     def has_model_time(self, phase: Phase, minimum: float = 0) -> bool:
-        return self.budget.model_deadline(phase) - monotonic() > minimum
+        return self.budget.model_deadline(phase) - now() > minimum
 
     def within_phase(self, phase: Phase, operation: Callable[..., T], /, *args, **kwargs) -> T:
         try:
@@ -390,7 +200,7 @@ class AgentRuntime:
     @contextmanager
     def agent_span(self, agent: str, stage: str, parent: str, task: dict | None = None):
         span = self.new_span(agent)
-        start = monotonic()
+        start = now()
         meta = {"agent_id": agent, "stage": stage, "span_id": span, "parent_span_id": parent}
         if task:
             meta["input_summary"] = self.trace_input(task, ("question", "task_id"))
@@ -410,7 +220,7 @@ class AgentRuntime:
             self._tool_errors.pop(span, None)
             if status == "succeeded" and self._limitation_count > previous_limits:
                 status = "partial"
-            self.emit({**meta, "type": "agent.finished", "status": status, "elapsed_ms": int((monotonic() - start) * 1000)})
+            self.emit({**meta, "type": "agent.finished", "status": status, "elapsed_ms": int((now() - start) * 1000)})
 
     def _link_evidence(self, evidence_id: str, span: str, agent_span: str) -> None:
         self._evidence_by_tool[span] = evidence_id
@@ -487,37 +297,78 @@ class AgentRuntime:
             # The actual tool reports validation and source errors in its normal Trace.
             return None
 
-    def call_tool(
-        self, agent: str, parent: str, tools: dict[str, ToolDefinition], name: str, arguments: dict, *, delegation: bool = False,
-        phase: Phase = "investigation",
-    ) -> dict:
-        shared_lookup = not delegation and name in SHARED_LOOKUP_TOOLS
+    def _budget_refusal(self, shared_lookup: bool, phase: Phase) -> dict | None:
         if shared_lookup and not self.has_shared_lookup_budget(phase):
-            message = (str(self.budget.timeout(phase)) if self.budget.remaining(phase, monotonic()) <= 0
+            message = (str(self.budget.timeout(phase)) if self.budget.remaining(phase, now()) <= 0
                        else SHARED_LOOKUP_LIMIT)
             self.note(message)
             return {"error": "budget_exhausted", "message": message}
         if not shared_lookup and not self.has_tool_budget():
             self.note(str(self.budget.timeout(phase)) if self.remaining() <= 0 else TOOL_LIMIT)
             return {"error": "budget_exhausted", "message": BUDGET_MESSAGE}
+        return None
+
+    def _delegate(self, definition: ToolDefinition, arguments: dict) -> dict:
+        if not self.can_investigate():
+            self.note(INVESTIGATION_CUTOFF)
+            return {"error": "budget_exhausted", "message": BUDGET_MESSAGE}
+        try:
+            return definition.tool.invoke(arguments)
+        except (TypeError, ValueError, ValidationError):
+            self.note("The investigation assignment had invalid arguments.")
+            return {
+                "error": "invalid_arguments",
+                "message": "Send a non-empty question and, when a plan exists, a task_id from that plan.",
+            }
+
+    def _source_result(
+        self, definition: ToolDefinition, arguments: dict, deadline: float, *, cached: dict | None, read_key: tuple | None,
+        agent: str, span: str, parent: str,
+    ) -> dict:
+        """Return the cached read or invoke the tool before the deadline, then register its evidence."""
+        if cached is not None:
+            evidence_id, = cached["evidence_ids"]
+            self._link_evidence(evidence_id, span, parent)
+            return {**cached, "cache_hit": True, "original_tool_span_id": self.evidence[evidence_id]["tool_span_id"]}
+        result = run_before_deadline(deadline, definition.tool.invoke, arguments)
+        if not definition.evidence_factory:
+            return result
+        result = self.source_window_for_model(result)
+        evidence = definition.evidence_factory(result)
+        if now() >= deadline:
+            raise RunDeadlineExceeded(TIME_LIMIT)
+        if evidence:
+            if result.get("redacted"):
+                evidence["redacted"] = True
+            evidence_id = self.record_evidence(evidence, span, parent, agent)
+            result = {**result, "evidence_ids": [evidence_id]}
+            if read_key is not None:
+                self._read_cache[read_key] = result
+        return result
+
+    def _record_retrieval(
+        self, agent: str, parent: str, name: str, input_summary: dict, output: dict, status: str, error_code: str | None,
+    ) -> None:
+        if name in SEARCH_TOOLS:
+            self._search_history[agent].append(search_entry(name, input_summary, output, status))
+        if name in SEARCH_TOOLS or name in GRAPH_TOOLS:
+            self._retrieval_coverage[parent].append(coverage_entry(name, input_summary, output, status, error_code))
+
+    def call_tool(
+        self, agent: str, parent: str, tools: dict[str, ToolDefinition], name: str, arguments: dict, *, delegation: bool = False,
+        phase: Phase = "investigation",
+    ) -> dict:
+        shared_lookup = not delegation and name in SHARED_LOOKUP_TOOLS
+        if refusal := self._budget_refusal(shared_lookup, phase):
+            return refusal
         definition = tools.get(name)
         if definition is None:
             self.note("The model requested a tool outside this investigator's toolset.")
             return {"error": "unknown_tool", "message": "Use one of the tools offered in this request.", "available_tools": sorted(tools)}
         if delegation:
-            if not self.can_investigate():
-                self.note(INVESTIGATION_CUTOFF)
-                return {"error": "budget_exhausted", "message": BUDGET_MESSAGE}
-            try:
-                return definition.tool.invoke(arguments)
-            except (TypeError, ValueError, ValidationError):
-                self.note("The investigation assignment had invalid arguments.")
-                return {
-                    "error": "invalid_arguments",
-                    "message": "Send a non-empty question and, when a plan exists, a task_id from that plan.",
-                }
+            return self._delegate(definition, arguments)
         read_key = self._read_key(name, definition, arguments)
-        if self.budget.remaining(phase, monotonic()) <= 0:
+        if self.budget.remaining(phase, now()) <= 0:
             self.note(str(self.budget.timeout(phase)))
             return {"error": "budget_exhausted", "message": BUDGET_MESSAGE}
         cached = self._read_cache.get(read_key) if read_key is not None else None
@@ -530,7 +381,7 @@ class AgentRuntime:
         span = self.new_span("tool")
         if not shared_lookup:
             self.source_span_ids.append(span)
-        start = monotonic()
+        start = now()
         meta = {
             "agent_id": agent, "tool_name": name, "span_id": span, "parent_span_id": parent,
             "input_summary": self.trace_input(arguments, definition.trace_fields),
@@ -542,145 +393,42 @@ class AgentRuntime:
         error_code = None
         error_summary = None
         status = "succeeded"
-        graph_call = name in GRAPH_TOOLS
         try:
             deadline = self.budget.phase_deadline(phase)
-            if monotonic() >= deadline:
+            if now() >= deadline:
                 raise RunDeadlineExceeded(TIME_LIMIT)
-            if cached is not None:
-                evidence_id, = cached["evidence_ids"]
-                self._link_evidence(evidence_id, span, parent)
-                result = {**cached, "cache_hit": True, "original_tool_span_id": self.evidence[evidence_id]["tool_span_id"]}
-            else:
-                result = run_before_deadline(deadline, definition.tool.invoke, arguments)
-                if definition.evidence_factory:
-                    result = self.source_window_for_model(result)
-                    evidence = definition.evidence_factory(result)
-                    if monotonic() >= deadline:
-                        raise RunDeadlineExceeded(TIME_LIMIT)
-                    if evidence:
-                        if result.get("redacted"):
-                            evidence["redacted"] = True
-                        evidence_id = self.record_evidence(evidence, span, parent, agent)
-                        result = {**result, "evidence_ids": [evidence_id]}
-                        if read_key is not None:
-                            self._read_cache[read_key] = result
-            if result.get("evidence_ids"):
-                output["evidence_ids"] = result["evidence_ids"]
-            if result.get("cache_hit"):
-                output.update(cache_hit=True, original_tool_span_id=result["original_tool_span_id"])
+            result = self._source_result(
+                definition, arguments, deadline, cached=cached, read_key=read_key, agent=agent, span=span, parent=parent,
+            )
             if name == "read_evidence":
                 evidence_id, = result["evidence_ids"]
                 self._link_evidence(evidence_id, span, parent)
-                output.update(original_tool_span_id=result["original_tool_span_id"], returned_chars=result["returned_chars"],
-                              source_truncated=bool(result["source_continuation"]))
             if read_key is not None and result.get("truncated"):
                 result = {**result, "hint": "Continue from the returned continuation offsets or read a narrower window."}
-            for key in ("results", "lines"):
-                if isinstance(result.get(key), list):
-                    output["count"] = len(result[key])
-            for key in (
-                "section_id", "status", "total", "returned", "has_more", "truncated", "line_truncated",
-                "start_line", "end_line", "next_offset", "next_start_line", "next_column_offset", "redacted",
-            ):
-                if key in result:
-                    value = result[key]
-                    output[key] = self.safe_text(value, 180) if isinstance(value, str) else value
-            if graph_call:
-                for key in ("captured_count", "result_format", "repo_id", "provider"):
-                    if key in result:
-                        value = result[key]
-                        output[key] = self.safe_text(value, 180) if isinstance(value, str) else value
-                if result_id := result.get("result_id"):
-                    output["result_ref"] = sha256(result_id.encode("ascii")).hexdigest()[:16]
-            if "effective_scope" in result:
-                output["effective_scope"] = self.trace_input(
-                    result["effective_scope"], definition.trace_fields, list_limit=16,
-                )
-            if result.get("unavailable"):
-                output["unavailable_count"] = len(result["unavailable"])
-            if warnings := result.get("warnings"):
-                if graph_call:
-                    output["warning_count"] = len(warnings)
-                else:
-                    output["warnings"] = [self.safe_text(warning, 240) for warning in warnings[:3]]
-            if result.get("status") in {"partial", "unavailable"}:
-                status = "partial" if result["status"] == "partial" else "failed"
-                detail = (
-                    f"CodeGraph coverage is {result['status']}."
-                    if graph_call else " ".join(output.get("warnings", [])) or "Some requested sources are unavailable."
-                )
-                self.note(f"{name} · {detail}")
+            summarize_result(output, name, result, definition.trace_fields, self.safe_text, self.trace_input)
+            if incomplete := incomplete_source(name, result, output):
+                status, limitation = incomplete
+                self.note(limitation)
             return result
-        except SourceError as exc:
-            error_code = self.safe_text(str(exc.code), 80)
-            error_summary = self.safe_text(str(exc), 240)
-            status = "timeout" if "timeout" in error_code.lower() else "failed"
-        except TimeoutError as exc:
-            if isinstance(exc, RunDeadlineExceeded):
-                error = self.budget.timeout(phase)
-                error_code, error_summary = error.code, str(error)
-            else:
-                error_code, error_summary = "timeout", "The tool call timed out."
-            status = "timeout"
-        except ValidationError as exc:
-            problems = exc.errors(include_input=False, include_context=False, include_url=False)
-            if name == "read_file" and problems and all(problem["loc"] == ("max_chars",) for problem in problems):
-                maximum = definition.tool.args["max_chars"]["maximum"]
-                error_code = "invalid_read_size"
-                error_summary = f"Use max_chars between 1 and {maximum}."
-            else:
-                details = ". ".join(
-                    f"{'.'.join(map(str, problem['loc']))}: {problem['msg']}"
-                    for problem in problems[:3]
-                )
-                error_code, error_summary = "invalid_arguments", self.safe_text(details, 240)
-            status = "failed"
-        except (TypeError, ValueError):
-            error_code, error_summary, status = "invalid_arguments", "The tool received invalid arguments.", "failed"
         except Exception as exc:
-            log.warning("Tool %s failed (%s)", name, type(exc).__name__, exc_info=True)
-            error_code, error_summary, status = "tool_failed", f"The tool call failed ({type(exc).__name__}).", "failed"
+            error_code, error_summary, status = classify_failure(exc, name, definition, self.budget, phase, self.safe_text)
         finally:
-            if name in SEARCH_TOOLS:
-                scope = output.get("effective_scope", meta["input_summary"])
-                self._search_history[agent].append({
-                    "tool": name, "query": meta["input_summary"].get("query"),
-                    "scope": {key: value for key, value in scope.items() if key != "query"},
-                    "returned": output.get("returned", 0), "status": output.get("status", status),
-                    "has_more": output.get("has_more"),
-                })
-            if graph_call or name in SEARCH_TOOLS:
-                coverage = {
-                    key: output[key] for key in (
-                        "repo_id", "effective_scope", "returned", "captured_count", "has_more",
-                        "truncated", "result_format", "provider", "warning_count", "unavailable_count",
-                    ) if key in output
-                }
-                if graph_call and "repo_id" in meta["input_summary"]:
-                    coverage["repo_id"] = meta["input_summary"]["repo_id"]
-                self._retrieval_coverage[parent].append({
-                    **coverage, "tool": name, "status": output.get("status", status),
-                    **({"error": error_code} if error_code else {}),
-                })
+            self._record_retrieval(agent, parent, name, meta["input_summary"], output, status, error_code)
             self.emit({
                 **meta, "type": "tool.finished", "status": status,
-                "elapsed_ms": int((monotonic() - start) * 1000), "output_summary": output,
+                "elapsed_ms": int((now() - start) * 1000), "output_summary": output,
                 **({"error_code": error_code, "error_summary": error_summary} if error_code else {}),
             })
         self.note(f"{name} · {error_summary}")
-        failure = {
-            "error": error_code, "message": error_summary, "tool": name, "status": status,
-            "input": meta["input_summary"], "hint": RECOVERY_HINTS.get(error_code, DEFAULT_HINT),
-        }
-        self._tool_errors[parent].append({key: failure[key] for key in ("tool", "error", "message", "status", "input")})
+        failure = failure_result(name, error_code, error_summary, status, meta["input_summary"])
+        self._tool_errors[parent].append({key: failure[key] for key in TOOL_ERROR_FIELDS})
         return failure
 
     def chat(
         self, messages: list[dict], tools: list[dict] | None = None, *, span: str, agent: str = "main",
         phase: Phase = "investigation", operation: str = "model turn", counts: dict[str, int] | None = None,
     ) -> dict:
-        start = monotonic()
+        start = now()
         phase_deadline = self.budget.model_deadline(phase)
         deadline = min(phase_deadline, start + self.settings.llm.timeout)
         timeout = deadline - start
@@ -734,7 +482,7 @@ class AgentRuntime:
             error = LLMError(f"The model adapter failed ({type(exc).__name__}).", code="gateway_protocol")
             raise error from None
         finally:
-            end = monotonic()
+            end = now()
             self.llm_seconds += end - start
             for key, value in usage.items():
                 self.token_usage[key] = self.token_usage.get(key, 0) + value
