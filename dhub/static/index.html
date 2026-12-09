@@ -11,6 +11,7 @@
   <script src="/static/investigation.js" defer></script>
   <script src="/static/reliability.js" defer></script>
   <script src="/static/report-view.js" defer></script>
+  <script src="/static/report-export.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
 <body>
@@ -73,7 +74,16 @@
         <div class="panel-header">
           <div class="heading-row">
             <h2 id="report-title" data-i18n="Impact Report">Impact Report</h2>
-            <span id="report-language" class="muted report-language" hidden></span>
+            <div class="report-actions">
+              <span id="report-language" class="muted report-language" hidden></span>
+              <div class="report-download" id="report-download">
+                <button type="button" class="button subtle" id="report-export" aria-expanded="false" aria-controls="report-export-menu" data-i18n="Download Report" disabled>Download Report</button>
+                <div class="report-download-menu" id="report-export-menu" hidden>
+                  <button type="button" class="button subtle" data-format="html">HTML (.html)</button>
+                  <button type="button" class="button subtle" data-format="json">JSON (.json)</button>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
         <div id="report" class="panel-body">

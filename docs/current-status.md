@@ -1,8 +1,8 @@
 # DHub Process Impact Analyser — Current Status
 
-- 更新日期：2026-12-08
-- 当前阶段：DHUB-005 A1–A8 完成本地实施与全量回归，A9 待内网复测。DHUB-006 中文报告已逐字段合并并通过本地回归，待内网复测。DHUB-004 阶段 A 的原故障路径及代理联调仍待内网复测。 [DHUB-005](ledger/2026-12-08-output-token-limit-evidence-handoff.md) · [DHUB-006](ledger/2026-12-08-chinese-localization-literals.md) · [DHUB-004](ledger/2026-12-08-chat-report-failure-diagnostics.md)
-- 本地验证基线：`9e3a917` 加 DHUB-006 工作区改动。复验输出额度、Findings 与证据交接、桌面 Trace、运行可靠性、中文交付和两种报告版本的数据读取。 [DHUB-005 验收](ledger/2026-12-08-output-token-limit-evidence-handoff.md#6-验收实施者回填实际结果) · [DHUB-006 验证](ledger/2026-12-08-chinese-localization-literals.md#验证结果)
+- 更新日期：2026-12-09
+- 当前阶段：DHUB-005 A1–A8 完成本地实施与全量回归，A9 待内网复测。DHUB-006 中文报告已逐字段合并并通过本地回归，待内网复测。DHUB-004 阶段 A 的原故障路径及代理联调仍待内网复测。DHUB-007 报告下载（HTML / JSON）本地验证通过，待内网确认下载策略和分享规则。 [DHUB-005](ledger/2026-12-08-output-token-limit-evidence-handoff.md) · [DHUB-006](ledger/2026-12-08-chinese-localization-literals.md) · [DHUB-004](ledger/2026-12-08-chat-report-failure-diagnostics.md) · [DHUB-007](ledger/2026-12-09-report-export-poc.md)
+- 本地验证基线：`9afac0d` 加 DHUB-007 工作区改动（未提交）。2026-12-09 在此基线上跑全量 Python、JS 和桌面 Chrome。DHUB-005、DHUB-006 的专项复验基线为 `9e3a917` 加 DHUB-006 改动。 [DHUB-007 验收](ledger/2026-12-09-report-export-poc.md#2026-12-09-本地实施) · [DHUB-005 验收](ledger/2026-12-08-output-token-limit-evidence-handoff.md#6-验收实施者回填实际结果) · [DHUB-006 验证](ledger/2026-12-08-chinese-localization-literals.md#验证结果)
 - V0 内网交接文档基线：`b21bf19`，包含 V0 验收范围、桌面端约定和内网交接说明。
 
 本文是项目动态进度的统一入口。区分本地已实现、自动化测试通过、内网已验证和待确认。需求范围、接口契约和未来路线图分别见 [PoC Requirements](specs/v0/poc-requirements.md)、[Expected Tools](contracts/expected-tools.md) 和 [Roadmap](README.md#版本路线图)。
@@ -24,9 +24,10 @@
 | V1 界面与报告语言 | Main 先生成并校验英文 Canonical Assessment 及证据引用。中文终稿采用可显示的译文，缺失字段沿用英文。两种报告共用结构、状态、证据和回归覆盖。中文调用失败或未返回可用译文时显示英文评估并标记运行 `partial`。SQLite 保存统一评估、终稿及同次证据，兼容历史 V0、V1。 [语言规格](specs/v1/language.md) |
 | 聊天与报告的表达 | Communication & Writing V2.1 已本地接入。Chat、英文评估及中文本地化采用各自的表达规则。模拟网关已验证加载入口，真实模型可读性、语义保真与耗时 A/B 待验收。 [提示词](../dhub/prompts/README.md#终稿表达规则) |
 | Web UI 与存储 | 桌面端分析和聊天经有界队列使用一个 worker。Report 从 SQLite 按 ID 与游标回放，Chat 浏览器保存问题、终态和受限调查摘要。两条流有静默保活和关联诊断。 [API 契约](contracts/api-ui-trace.md) |
+| 报告下载 | 已实现（本地）。分析页对已进入终态且有报告的当前运行提供 HTML 和 JSON 下载，在浏览器内完成，不新增接口或依赖。HTML 为内嵌样式、无脚本的单文件，JSON 为原始 `report`。 [页面要求](contracts/api-ui-trace.md#页面要求) · [DHUB-007](ledger/2026-12-09-report-export-poc.md) |
 | 模型适配 | offline、Responses、Chat Completions。两种在线适配器的单次输出上限默认 32768，站点和环境变量可显式覆盖。 [模型设置](../dhub/config/README.md#模型设置) |
-| 自动化测试 | 2026-12-08 全量 Python 78/78，JS 6/6。依赖检查通过。 [测试记录](ledger/2026-12-08-chinese-localization-literals.md#验证结果) |
-| 桌面端验收 | 2026-12-08 Chrome 1440 × 900 跑 18/18。验证树形折叠、证据焦点、模型诊断、历史回放、中文展示及英文回退。 [测试入口](../tests/README.md#运行可靠性验收) |
+| 自动化测试 | 2026-12-09 全量 Python 78/78，JS 6/6。依赖检查通过。 [测试记录](ledger/2026-12-09-report-export-poc.md#验收结果) |
+| 桌面端验收 | 2026-12-09 Chrome 1440 × 900 跑 20/20。验证树形折叠、证据焦点、模型诊断、历史回放、中文展示、英文回退，以及报告下载与离线打开。 [测试入口](../tests/README.md#运行可靠性验收) |
 
 2026-12-07 Communication & Writing V2：以 `0b932eb` 为基线，在已有未提交改动上更新 Prompt、三个加载入口、测试及文档。本地虚拟环境执行 `unittest discover -s tests -v`，56/56 通过（52.552 秒）；模拟网关验证加载顺序、无额外 Writer、英文收尾、中文回退及原有契约。尚未执行真实模型 A/B、内网案例和 BA/Dev/QA 阅读验收；不将自动化通过视为表达质量已提升。 [写作质量验收](validation/v1-acceptance.md#communication--writing-v21-验收)
 
@@ -55,6 +56,7 @@
 | Chat 历史、Report 排队及流式交付 | DHUB-004 A 本地验证通过，待内网复测；B/C 新增复现，仅记录、暂缓修复 | 12-08 17:09 用户切页后 Chat 显示后台结果未知；双页面并行 Chat/Report 时 Report 排队 120.06 秒超时，未执行调查。本地 9e3a917 核实共享单 worker 与 120 秒默认排队限制；真实内网占用任务和资源回收待确认。 [新增复现](ledger/2026-12-08-chat-report-failure-diagnostics.md#10-2026-12-08-1709-内网新增复现排队超时与页面切换) · [内网待确认项](ledger/2026-12-08-chat-report-failure-diagnostics.md#93-仍需内网确认) |
 | 12-08 跨渠道频控报告输出截断 | DHUB-005 A1–A8 本地验证通过，A9 待内网 | 查实际生效的 6000 覆盖、模型输出与上下文额度。对比同一需求在 6000 和 32768 下的阶段耗时、实际用量及中英文报告。 [部署复测](deployment/intranet-poc-handoff.md#模型输出额度) |
 | 12-08 中文报告因字面值校验回退 | DHUB-006 本地验证通过，待内网复测 | 重跑原需求，核对中文展示、历史回放及同一次运行的两种报告版本。 [DHUB-006](ledger/2026-12-08-chinese-localization-literals.md) |
+| 报告下载（HTML / JSON） | DHUB-007 本地验证通过，待内网确认 | 在内网桌面浏览器下载一份真实报告，确认下载策略允许 Blob 下载，导出文件可离线打开，并按内网数据分类规则确定分享范围。 [DHUB-007](ledger/2026-12-09-report-export-poc.md) |
 | 最新本地代码同步内网 | 待确认 | 核对本地目录重构、工具契约、内网扩展的合并及目标环境测试 |
 | 真实 Git 仓库绑定 | 待确认 / 验证 | 核对 `decision-engine-instant-decision-svc` 的 `dev`（或 `origin/dev`）、实际路径、固定 SHA 和原文读取 |
 | 真实 CodeGraph 复用 | 待确认 / 验证 | 复用 MDC Assistant 的 CodeGraph 相关 Tools 和底层查询、索引读取实现，由 DHub 自己调用；不接入或依赖 MDC Assistant 应用本身 |
@@ -73,6 +75,7 @@
 
 ## 4. 已知限制与后续候选
 
+- 报告下载只支持 HTML 和 JSON。Markdown、Word、PDF、批量导出和 Chat 导出暂缓，需要 PDF 时用浏览器打印 HTML。打印效果尚未人工检查。 [PoC 报告下载](ledger/2026-12-09-report-export-poc.md)
 - 当前是只读、单仓库、桌面端 PoC，不自动修改代码，不执行生产决策；无账号隔离，分析使用单工作线程。
 - 当前知识检索为目录和章节关键词检索；`data/knowledge/wiki/` 是预留目录，代码尚不读取 Topic Wiki。
 - CodeGraph 的实际语言、索引和依赖覆盖取决于内网复用实现；源码只能证明指定提交的行为，不能证明生产部署状态。

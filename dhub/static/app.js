@@ -12,6 +12,9 @@ const notice = document.getElementById("notice");
 const reportBody = document.getElementById("report");
 const reportTitle = document.getElementById("report-title");
 const reportLanguage = document.getElementById("report-language");
+const exportControl = document.getElementById("report-download");
+const exportButton = document.getElementById("report-export");
+const exportMenu = document.getElementById("report-export-menu");
 const planHost = document.getElementById("plan");
 const traceBody = document.getElementById("trace");
 const traceCount = document.getElementById("trace-count");
@@ -93,6 +96,44 @@ function updateSubmit() {
   submit.disabled = submitting || Boolean(open && activeRun.submission === requirement.value && activeRun.locale === uiLocale);
 }
 
+function exportable(run) {
+  return Boolean(run && run === activeRun && !run.unavailable && terminal.has(run.snapshot?.status) && run.snapshot.report);
+}
+
+function setExportMenu(open) {
+  exportMenu.hidden = !open;
+  exportButton.setAttribute("aria-expanded", String(open));
+}
+
+function updateExport() {
+  exportButton.disabled = !exportable(activeRun);
+  if (exportButton.disabled) setExportMenu(false);
+}
+
+function downloadReport(format) {
+  setExportMenu(false);
+  const run = activeRun;
+  if (!exportable(run)) return;
+  const { report, source_snapshot: sourceSnapshot, requirement: rawRequirement } = run.snapshot;
+  try {
+    if (format === "json") {
+      saveReportFile(reportFileName(run.id, "json"), reportJSON(report), "application/json");
+      return;
+    }
+    // The file uses the heading and report locale currently shown for this run.
+    const html = reportHTML({
+      title: reportTitle.textContent, titleLang: reportTitle.lang,
+      language: reportLanguage.hidden ? "" : reportLanguage.textContent,
+      tags: [statusTag, modeTag].filter(node => !node.hidden).map(node => ({ className: node.className, text: node.textContent })),
+      runLabel: runLabel.textContent,
+      report, sourceSnapshot, requirement: rawRequirement, locale: run.reportLocale,
+    });
+    saveReportFile(reportFileName(run.id, "html"), html, "text/html");
+  } catch {
+    setNotice("The report could not be downloaded.");
+  }
+}
+
 function openRunEvidence(run, id) {
   const entry = run.evidenceEntries?.get(id);
   if (!entry) {
@@ -141,6 +182,7 @@ function renderRun(run) {
   }
 
   const locale = incomplete ? uiLocale : englishChecklist ? "en" : (run.locale || uiLocale);
+  run.reportLocale = locale;
   const noticeLocale = report.report_status || report.localization_status === "failed" ? uiLocale : null;
   const signature = JSON.stringify([locale, noticeLocale, report, snapshot.source_snapshot]);
   if (signature === run.reportSignature) return;
@@ -178,6 +220,7 @@ function acceptSnapshot(run, snapshot) {
     requirement.value = snapshot.requirement;
   }
   updateSubmit();
+  updateExport();
   renderSafely(() => renderRun(run));
   if (snapshot.report && !run.reportCollapsed) {
     try {
@@ -285,6 +328,7 @@ async function followRun(run) {
     if (fault.status === 404) {
       run.unavailable = true;
       updateSubmit();
+      updateExport();
       setTag(statusTag, "", tr("Run unavailable"));
       setNotice("Analysis run not found.", fault, actions);
       return;
@@ -325,6 +369,7 @@ function openRun(id, status = "queued", locale, submission) {
   planHost.replaceChildren();
   traceBody.replaceChildren(traceEmpty);
   updateSubmit();
+  updateExport();
   markActiveHistory();
   void followRun(run);
 }
@@ -409,9 +454,10 @@ async function submitAnalysis(event) {
 
 function initializeReport() {
   if (![form, requirement, submit, statusTag, modeTag, runLabel, notice, reportBody, reportTitle, reportLanguage,
-    planHost, traceBody, traceCount, historyPanel, historyList, historyCount, historyEmpty].every(Boolean)
+    exportControl, exportButton, exportMenu, planHost, traceBody, traceCount, historyPanel, historyList, historyCount,
+    historyEmpty].every(Boolean)
     || typeof tr !== "function" || typeof createPlanView !== "function" || typeof createTraceView !== "function"
-    || typeof createReportView !== "function" || typeof dhubUI === "undefined") return;
+    || typeof createReportView !== "function" || typeof reportHTML !== "function" || typeof dhubUI === "undefined") return;
 
   // Core submission is bound independently of the optional example buttons.
   form.addEventListener("submit", submitAnalysis);
@@ -420,6 +466,18 @@ function initializeReport() {
   document.getElementById("fill-offline-example")?.addEventListener("click", fillOfflineExample);
   historyPanel.addEventListener("toggle", () => {
     if (historyPanel.open) void loadHistory();
+  });
+  exportButton.addEventListener("click", () => setExportMenu(exportMenu.hidden));
+  for (const option of exportMenu.querySelectorAll("[data-format]")) {
+    option.addEventListener("click", () => downloadReport(option.dataset.format));
+  }
+  document.addEventListener("click", event => {
+    if (!exportControl.contains(event.target)) setExportMenu(false);
+  });
+  exportControl.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || exportMenu.hidden) return;
+    setExportMenu(false);
+    exportButton.focus();
   });
   document.addEventListener("dhub:language", () => {
     renderHistory();

@@ -30,7 +30,7 @@
 | 本机默认配置、站点 YAML、环境变量 | [config/](config/README.md) |
 | 入队、排队时限与单 worker 调度 | [agents/dispatch.py](agents/dispatch.py) · [配置](config/README.md) |
 | 运行状态、SQLite、事件游标与历史回放 | [store/](store/README.md) |
-| 分析页、聊天页、语言切换与证据跳转 | [static/](static/README.md) |
+| 分析页、聊天页、语言切换、证据跳转与报告下载 | [static/](static/README.md) |
 
 ## 从报告追到原文
 

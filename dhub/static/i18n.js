@@ -19,6 +19,8 @@ const chinese = Object.freeze({
   "No analysis runs yet.": "暂无分析记录。",
   "Previous analysis runs": "历史分析记录",
   "Impact Report": "影响报告",
+  "Download Report": "下载报告",
+  "The report could not be downloaded.": "无法下载报告。",
   "Submit a change request to see impacts, evidence, and regression scenarios.": "提交变更需求后，可查看影响、证据和回归场景。",
   "Investigation Trace": "调查记录",
   "Investigation roles": "调查角色",

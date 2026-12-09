@@ -8,6 +8,7 @@
 | 多轮聊天、浏览器会话、证据引用 | [chat.html](chat.html) · [chat.js](chat.js) · [chat-history.js](chat-history.js)。在提交和终态尝试保存，用独立历史副本限制模型上下文 |
 | 页面文案和语言偏好 | [i18n.js](i18n.js)。两页使用同一个 `dhub.ui.locale` |
 | 英文 Checklist、正文、证据和历史格式 | [report-view.js](report-view.js)。按 Checklist 版本选择动态分组或旧视图，按 `language_policy` 和 `explanation_locale` 显示报告 |
+| 下载当前报告（HTML / JSON） | [report-export.js](report-export.js)。HTML 用 `createReportView()` 重新渲染当前运行，内嵌已加载的 `styles.css`，展开折叠内容，证据改为页内锚点，移除 View Tool Call 等运行时控件。JSON 原样序列化 `report`。[app.js](app.js) 只在当前运行进入终态且有 report 时启用按钮 |
 | NDJSON、诊断、计划与 Trace 组件 | [reliability.js](reliability.js) 读取流并区分协议与传输故障，[investigation.js](investigation.js) 显示计划与 Trace |
 | Chat Markdown 与流程图 | [markdown.js](chat-render/markdown.js) 渲染文本，[diagrams.js](chat-render/diagrams.js) 把 Mermaid 或 Flowchart 交给隔离的 [frame.html](chat-render/frame.html) 渲染。依赖位于 [vendor/](vendor/) |
 | 页面样式 | [styles.css](styles.css) |

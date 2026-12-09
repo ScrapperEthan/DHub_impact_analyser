@@ -178,6 +178,24 @@ textarea::placeholder { color: #59677c; }
 .report-section h3 { margin-bottom: 8px; font-size: .98rem; }
 .report-section h4 { margin: 0 0 8px; font-size: .92rem; }
 .report-language { font-size: .8rem; }
+.report-actions { display: flex; align-items: center; gap: 12px; }
+.report-download { position: relative; }
+.report-download > .button[disabled] { cursor: default; }
+.report-download-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 2;
+  display: grid;
+  gap: 4px;
+  min-width: 140px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 4px 12px rgb(23 35 55 / .12);
+}
+.report-download-menu .button { justify-content: flex-start; }
 .report-radar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
 .radar-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 8px; }
 .radar-item p { flex-basis: 100%; margin: 0; }

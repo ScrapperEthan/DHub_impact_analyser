@@ -18,6 +18,7 @@ from dhub.app import create_app
 from dhub.config import LLMConfig, Settings
 from dhub.llm import OpenAIChat
 from dhub.reports.demo import DEMO_REQUIREMENT, DEMO_REQUIREMENT_ZH
+from dhub.store import RunStore
 from tests.http_fixture import FinalReplyFailure, live_http
 from tests.test_poc import ChatGateway
 
@@ -80,13 +81,18 @@ class DesktopReliability(unittest.TestCase):
 
     def setUp(self):
         directory = self.enterContext(TemporaryDirectory())
-        self.db = Path(directory) / "runs.sqlite3"
+        self.directory = Path(directory)
+        self.db = self.directory / "runs.sqlite3"
         self.context = self.browser.new_context(viewport={"width": 1440, "height": 900}, locale="en-US")
         self.addCleanup(self.context.close)
         self.page = self.context.new_page()
         self.page.set_default_timeout(8000)
         self.js_errors = []
         self.page.on("pageerror", lambda error: self.js_errors.append(str(error)))
+        self.pending = set()
+        self.page.on("request", lambda request: self.pending.add(request) if request.url.startswith("http") else None)
+        self.page.on("requestfinished", lambda request: self.pending.discard(request))
+        self.page.on("requestfailed", lambda request: self.pending.discard(request))
 
     @contextmanager
     def serve(self, **options):
@@ -129,6 +135,65 @@ class DesktopReliability(unittest.TestCase):
 
     def assert_no_overflow(self):
         self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+    def export_report(self):
+        """Download the shown report as HTML and JSON, returning names, text and HTTP requests made meanwhile."""
+        # History refreshes and replay requests from opening the run must settle before recording starts.
+        quiet = 0
+        for _ in range(80):
+            self.page.wait_for_timeout(100)
+            quiet = 0 if self.pending else quiet + 1
+            if quiet == 3:
+                break
+        self.assertEqual(quiet, 3, "page requests did not settle before export")
+        requests = []
+
+        def record(request):
+            if request.url.startswith("http"):
+                requests.append(request.url)
+
+        self.page.on("request", record)
+        files = {}
+        for file_format in ("html", "json"):
+            self.page.locator("#report-export").click()
+            with self.page.expect_download() as received:
+                self.page.locator(f'#report-export-menu [data-format="{file_format}"]').click()
+            download = received.value
+            files[file_format] = (download.suggested_filename, Path(download.path()).read_text(encoding="utf-8"))
+            expect(self.page.locator("#report-export-menu")).to_be_hidden()
+        self.page.remove_listener("request", record)
+        return files, requests
+
+    def open_export(self, html, name="report.html"):
+        """Open an exported file from disk in a new tab and report every request and script error it causes."""
+        path = self.directory / name
+        path.write_text(html, encoding="utf-8")
+        page = self.context.new_page()
+        page.set_default_timeout(8000)
+        activity = {"requests": [], "errors": [], "dialogs": []}
+        page.on("request", lambda request: activity["requests"].append(request.url))
+        page.on("pageerror", lambda error: activity["errors"].append(str(error)))
+        page.on("console", lambda message: activity["errors"].append(message.text) if message.type == "error" else None)
+        page.on("dialog", lambda dialog: (activity["dialogs"].append(dialog.message), dialog.dismiss()))
+        page.goto(path.as_uri())
+        self.addCleanup(page.close)
+        return page, activity, path.as_uri()
+
+    def assert_static_export(self, page, activity, uri):
+        self.assertEqual(activity["requests"], [uri])
+        self.assertEqual(activity["errors"], [])
+        self.assertEqual(activity["dialogs"], [])
+        expect(page.locator("script, button, iframe, img, link")).to_have_count(0)
+        self.assertFalse(page.evaluate("""() => [...document.querySelectorAll('*')].some(node =>
+            [...node.attributes].some(({ name }) => name.startsWith('on') || name.startsWith('data-')))"""))
+        self.assertTrue(page.evaluate("[...document.querySelectorAll('details')].every(panel => panel.open)"))
+        self.assertTrue(page.evaluate("""() => [...document.querySelectorAll('a[href]')].every(link =>
+            link.getAttribute('href').startsWith('#') ? document.querySelector(link.getAttribute('href'))?.matches('.evidence-item')
+              : /^https?:$/.test(new URL(link.href).protocol))"""))
+        self.assertEqual(page.evaluate("getComputedStyle(document.documentElement).backgroundColor"), "rgb(242, 244, 247)")
+        expect(page.locator("body")).not_to_contain_text("View Tool Call")
+        expect(page.locator("body")).not_to_contain_text("查看工具调用")
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
 
     def test_chat_classifies_fetch_http_invalid_ndjson_eof_and_agent_errors(self):
         with self.serve():
@@ -401,6 +466,7 @@ class DesktopReliability(unittest.TestCase):
                 expect(self.page.locator("#run-status")).to_have_text("Queued")
                 expect(self.page.locator("#report")).to_contain_text("Waiting in the task queue")
                 expect(self.page.locator("#submit")).to_be_disabled()
+                expect(self.page.locator("#report-export")).to_be_disabled()
                 chat.close()
                 run_path = self.url + "/api/runs/" + created["run_id"]
                 self.assertEqual(self.page.request.get(run_path).json()["status"], "queued")
@@ -408,6 +474,7 @@ class DesktopReliability(unittest.TestCase):
                 self.screenshot("report-queued.png")
                 release.set()
                 expect(self.page.locator("#run-status")).to_have_text("Completed")
+                expect(self.page.locator("#report-export")).to_be_enabled()
                 expect(self.page.locator("#run-timing")).to_contain_text("Queue wait")
                 expect(self.page.locator("#report .checklist-coverage").first).to_be_visible()
                 self.assertEqual(len(self.page.request.get(self.url + "/api/runs").json()["runs"]), 1)
@@ -526,6 +593,107 @@ class DesktopReliability(unittest.TestCase):
             self.assertFalse(self.js_errors)
             self.screenshot("report-offline-history.png")
 
+    def test_report_export_follows_the_shown_run_and_opens_offline(self):
+        with self.serve():
+            self.goto()
+            expect(self.page.locator("#report-export")).to_be_disabled()
+            english = self.create_report().json()["run_id"]
+            expect(self.page.locator("#run-status")).to_have_text("Completed")
+            chinese = self.create_report("zh-CN").json()["run_id"]
+            expect(self.page.locator("#run-status")).to_have_text("已完成")
+            expect(self.page.locator("#report-export")).to_have_text("下载报告")
+            reports = {run_id: self.page.request.get(self.url + "/api/runs/" + run_id).json()["report"]
+                       for run_id in (english, chinese)}
+            self.page.locator("#report-export").click()
+            expect(self.page.locator("#report-export-menu")).to_be_visible()
+            self.screenshot("report-export-menu.png")
+            self.page.keyboard.press("Escape")
+            expect(self.page.locator("#report-export-menu")).to_be_hidden()
+            expect(self.page.locator("#report-export")).to_be_focused()
+
+            exported, requests = {}, []
+            for run_id, action in ((chinese, None), (chinese, "reload"), (english, "history")):
+                if action == "reload":
+                    self.page.reload()
+                elif action == "history":
+                    self.page.locator("#history > summary").click()
+                    self.page.locator(f'[data-run-id="{run_id}"]').click()
+                expect(self.page.locator("#run-id")).to_contain_text(run_id)
+                expect(self.page.locator("#report-export")).to_be_enabled()
+                files, made = self.export_report()
+                requests += made
+                self.assertEqual(files["html"][0], f"dhub-impact-{run_id}.html")
+                self.assertEqual(files["json"][0], f"dhub-impact-{run_id}.json")
+                self.assertEqual(json.loads(files["json"][1]), reports[run_id])
+                exported[run_id] = files["html"][1], self.page.locator("#report-language").text_content()
+            self.assertEqual(requests, [])
+            self.assertEqual(len(self.page.request.get(self.url + "/api/runs").json()["runs"]), 2)
+            self.assertFalse(self.js_errors)
+
+        for run_id, (html, language) in exported.items():
+            with self.subTest(run_id=run_id):
+                report = reports[run_id]
+                page, activity, uri = self.open_export(html, run_id + ".html")
+                self.assert_static_export(page, activity, uri)
+                expect(page.locator("h1")).to_have_text("Impact Report")
+                expect(page.locator(".report-language")).to_have_text(language)
+                expect(page.locator(".run-id")).to_contain_text(run_id)
+                expect(page.locator(".checklist-coverage").first).to_be_visible()
+                expect(page.locator(".evidence-item").first).to_be_visible()
+                expect(page.locator(".lead")).to_have_text(report["summary"])
+                self.assertGreater(page.locator("a.evidence-link").count(), 0)
+                expect(page.locator("body")).not_to_contain_text("Investigation Trace")
+                if run_id == chinese:
+                    expect(page.locator("html")).to_have_attribute("lang", "zh-CN")
+                    expect(page.locator(".report-language")).to_have_text("报告语言 · 简体中文")
+                    expect(page.locator(".panel-body [lang=zh-CN]").first).to_be_visible()
+                    self.assertRegex(page.locator(".lead").text_content(), "[一-鿿]")
+                    if os.environ.get("DHUB_BROWSER_OUTPUT"):
+                        page.screenshot(path=str(Path(os.environ["DHUB_BROWSER_OUTPUT"]) / "report-export-offline.png"))
+
+    def test_report_export_escapes_markup_keeps_legacy_reports_and_requires_a_report(self):
+        markup = '<script>window.__xss = 1</script><img src=x onerror="window.__xss = 2">'
+        legacy = {
+            "summary": "Legacy " + markup,
+            "impact_items": [{"id": "I1", "target": "<b>Target</b>", "reason": markup, "evidence_ids": ["E1", "E2"]}],
+            "evidence": [
+                {"evidence_id": "E1", "source_type": "document", "title": "<svg onload=alert(1)>", "excerpt": "</pre>" + markup,
+                 "source_url": "javascript:alert(1)", "tool_span_id": "tool-1"},
+                {"evidence_id": "E2", "source_type": "document", "title": "Saved page",
+                 "source_url": "https://confluence.example.invalid/page", "tool_span_id": "tool-2"},
+            ],
+        }
+        store = RunStore(self.db)
+        legacy_id = store.create_run("Old request " + markup, "demo")
+        store.start_run(legacy_id)
+        store.finish_run(legacy_id, "succeeded", legacy, None)
+        failed_id = store.create_run("No report", "demo")
+        store.start_run(failed_id)
+        store.finish_run(failed_id, "failed", None, "The analysis did not produce a report.", "ANALYSIS_FAILED")
+        with self.serve():
+            self.goto("/?run=" + failed_id)
+            expect(self.page.locator("#report")).to_contain_text("This run has no report.")
+            expect(self.page.locator("#report-export")).to_be_disabled()
+            self.goto("/?run=" + legacy_id)
+            expect(self.page.locator("#report .lead")).to_have_text(legacy["summary"])
+            files, requests = self.export_report()
+            self.assertEqual(requests, [])
+            self.assertEqual(json.loads(files["json"][1]), legacy)
+            self.assertIsNone(self.page.evaluate("window.__xss"))
+            self.assertFalse(self.js_errors)
+
+        self.assertNotIn("<script>window", files["html"][1])
+        page, activity, uri = self.open_export(files["html"][1])
+        self.assert_static_export(page, activity, uri)
+        self.assertIsNone(page.evaluate("window.__xss"))
+        expect(page.locator("h1")).to_have_text("Impact Report")
+        expect(page.locator(".lead")).to_have_text(legacy["summary"])
+        expect(page.locator(".evidence-item pre")).to_have_text("</pre>" + markup)
+        expect(page.locator(".evidence-item summary").first).to_contain_text("<svg onload=alert(1)>")
+        expect(page.locator(".evidence-actions a")).to_have_count(1)
+        expect(page.locator(".evidence-actions a")).to_have_attribute("href", "https://confluence.example.invalid/page")
+        expect(page.locator("a.evidence-link")).to_have_text(["Evidence E1", "Evidence E2"])
+
     def test_simulated_gateway_english_chinese_fallback_and_evidence_only(self):
         for gateway_type, locale, expected in (
             (ChatGateway, "en", "completed"),
@@ -564,6 +732,21 @@ class DesktopReliability(unittest.TestCase):
                     self.assertEqual(report["report_status"], expected)
                     self.page.reload()
                     expect(self.page.locator("#report .evidence-item").first).to_be_visible()
+                    files, requests = self.export_report()
+                    self.assertEqual(requests, [])
+                    self.assertEqual(json.loads(files["json"][1]), report)
+                    notices = self.page.locator("#report .notice > span").all_text_contents()
+                    page, activity, uri = self.open_export(files["html"][1], f"{gateway_type.__name__}-{locale}.html")
+                    self.assert_static_export(page, activity, uri)
+                    expect(page.locator("h1")).to_have_text(self.page.locator("#report-title").text_content())
+                    expect(page.locator(".report-language")).to_have_text(self.page.locator("#report-language").text_content())
+                    self.assertEqual(page.locator(".notice > span").all_text_contents(), notices)
+                    if gateway_type is LocalizationFailureGateway:
+                        self.assertIn("中文报告生成失败。此处显示已校验的英文评估结果。", notices)
+                    elif expected == "evidence_only":
+                        self.assertTrue(any("评估未完成" in text or "did not complete" in text for text in notices))
+                        expect(page.locator(".checklist-coverage")).to_have_count(0)
+                    page.close()
                     if gateway_type is LocalizationFailureGateway:
                         self.assertEqual(report["localization_status"], "failed")
                         expect(self.page.locator("#report-language")).to_contain_text("English")

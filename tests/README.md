@@ -36,6 +36,8 @@ git diff --check
 
 可设置 `DHUB_BROWSER_OUTPUT` 保存桌面验收截图，例如 `.local/dhub-004-desktop`。浏览器断言见 [test_desktop_reliability.py](browser/test_desktop_reliability.py)。按 [DHUB-004 验收矩阵](../docs/ledger/2026-12-08-chat-report-failure-diagnostics.md#8-验收矩阵) 核对运行结果。
 
+DHUB-007 报告下载可先运行 `.\.venv\Scripts\python.exe -m unittest discover -s tests/browser -k export -k simulated_gateway -k queue_remains -v`。用例下载 HTML 和 JSON，覆盖历史切换、刷新、旧版报告、转义、运行中或无报告时禁用，并在服务停止后从磁盘打开 HTML，确认没有脚本和网络请求。模拟网关用例对照页面核对中文回退、partial 和 evidence-only 导出的标题、语言和警告。 [验收记录](../docs/ledger/2026-12-09-report-export-poc.md#6-处理记录)
+
 DHUB-005 可从根目录先运行 `.\.venv\Scripts\python.exe -m unittest tests.test_output_limits tests.test_findings_handoff tests.test_run_budget -v`，再跑上面的全量 Python、JavaScript 和桌面 Chrome。浏览器验收包含业务任务的真实父子折叠、证据焦点、乱序事件、本地化和 Chat 诊断回放。 [验收标准](../docs/validation/v1-acceptance.md#dhub-005-输出额度证据交接与-trace)
 
 ## 写作质量

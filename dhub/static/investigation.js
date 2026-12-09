@@ -87,6 +87,7 @@ function evidenceLinks(parent, ids, openEvidence, locale = uiLocale) {
   for (const id of ids) {
     const button = element("button", "button subtle evidence-link", tr("Evidence", locale) + " " + id);
     button.type = "button";
+    button.dataset.evidenceId = id;
     button.addEventListener("click", () => openEvidence(id));
     group.append(button);
   }

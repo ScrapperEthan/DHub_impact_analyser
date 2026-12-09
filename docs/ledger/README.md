@@ -10,6 +10,7 @@
 | DHUB-004 | [Chat 失败、历史缺失与报告无响应](2026-12-08-chat-report-failure-diagnostics.md) | P1 | Local verified（A，待内网复测；B 待实施，C 暂缓；新增排队/切页复现见第 10 节，仅记录） | 2026-12-08 |
 | DHUB-005 | [Output Token Limit、Evidence 按需交接与 Trace Tree](2026-12-08-output-token-limit-evidence-handoff.md) | P0 | Local verified（A1–A8，A9 待内网复测） | 2026-12-08 |
 | DHUB-006 | [中文报告因字面值校验回退到英文](2026-12-08-chinese-localization-literals.md) | P1 | Local verified（待内网复测） | 2026-12-08 |
+| DHUB-007 | [PoC 报告下载（HTML / JSON）](2026-12-09-report-export-poc.md) | P1 | Local verified（待内网复测下载策略和分享规则） | 2026-12-09 |
 
 ## 使用约定
 
