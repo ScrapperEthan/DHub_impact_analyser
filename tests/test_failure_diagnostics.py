@@ -13,7 +13,8 @@ from uuid import uuid4
 import httpx
 from fastapi.testclient import TestClient
 
-from dhub.app import ChatRequest, create_app
+from dhub.api.chat import ChatRequest
+from dhub.app import create_app
 from dhub.config import LLMConfig, Settings
 from dhub.config.assets import AssetBuild
 from dhub.reports.demo import DEMO_REQUIREMENT
@@ -75,7 +76,7 @@ class FailureDiagnosticsTest(unittest.TestCase):
         config = Settings(db_path=self.db, llm=LLMConfig(provider="openai_chat", model="synthetic"))
         with patch("dhub.agents.runtime.create_client", return_value=FinalReplyFailure()), \
                 TestClient(create_app(config)) as client:
-            with self.assertLogs("dhub.app", level="INFO") as logs:
+            with self.assertLogs("dhub.api", level="INFO") as logs:
                 response = client.post("/api/chat/stream", json={"message": "Explain Frequency Cap.", "request_id": request_id})
             events = list(records(response))
             self.assertEqual(client.get("/api/runs").json()["runs"], [])

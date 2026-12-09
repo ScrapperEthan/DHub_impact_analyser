@@ -206,8 +206,8 @@ Domain / Code 的每条事实应携带 evidence_ids。Graph State 或单次运�
 
 ```text
 POST /api/runs
-  app.create_run → RunStore.create_run → executor.submit
-  app._execute_run → analyzer.analyze
+  api.runs.create_run → SerialTaskQueue.submit → RunStore.create_run
+  api.runs.execute_run → analyzer.analyze
     Sources 绑定文档和仓库快照 → AgentRuntime
     Main 标准化 → 英文调查 → Findings、计划和证据索引
     Main 按需复读 → 独立英文评估 → 校验证据

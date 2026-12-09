@@ -1,6 +1,6 @@
 # DHub 源码导读
 
-从 [app.py](app.py) 跟一条网页请求，从 [analyzer.py](analyzer.py) 跟一次调查。Chat 和 Report 经同一个有界队列进入单工作线程。`analyzer.py` 从准备资料快照起计时，创建 `AgentRuntime`，再交给 Main。
+从 [app.py](app.py) 和 [api/](api/README.md) 跟一条网页请求，从 [analyzer.py](analyzer.py) 跟一次调查。Chat 和 Report 经同一个有界队列进入单工作线程。`analyzer.py` 从准备资料快照起计时，创建 `AgentRuntime`，再交给 Main。
 
 ## 当前 V1 架构
 
@@ -21,6 +21,7 @@
 
 | 要改的行为 | 从这里开始 |
 | --- | --- |
+| 接口路径、请求校验、诊断响应头和 NDJSON 流 | [api/](api/README.md) |
 | Main 怎样规划、派单、补查或处理失败 | [agents/](agents/README.md) |
 | 模型看到的背景、角色指令和中英文写作要求 | [prompts/](prompts/README.md) |
 | 资料怎样导入、绑定页版本、Git SHA 和代码图 | [sources/](sources/README.md) |

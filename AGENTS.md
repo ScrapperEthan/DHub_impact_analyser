@@ -4,6 +4,7 @@
 
 - 修改前读 [dhub/README.md](dhub/README.md) 和目标核心模块的 README。存在 `.codegraph/` 索引时优先用 CodeGraph 定位代码，建立新索引由用户决定。
 - `dhub/` 顶层用于应用入口 `app.py`、分析入口 `analyzer.py` 和包初始化。功能实现按职责放入对应目录。
+- `api/` 按功能放 HTTP 路由，共用的依赖、诊断错误和 NDJSON 流也在这里。`app.py` 只建立服务并挂载路由。
 - `agents/` 管理 Agent、调查计划和共享运行时。`prompts/` 存放提示词，`reports/` 维护报告结构和证据引用校验。
 - `sources/` 管理 Confluence、Markdown、固定 Git 提交和 CodeGraph。资料工具依赖来源后端。`sources/manager.py` 在单次运行中组装资料快照和工具，是两者的组合入口。
 - 一个模型工具对应 `tools/<工具名>.py`。在所属工具集中注册，通用资料路径、读取和匹配逻辑放在 `sources/utils.py`，工具专用验证和包装放在 `tools/utils/`。

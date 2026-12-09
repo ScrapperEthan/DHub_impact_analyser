@@ -6,7 +6,7 @@
 | --- | --- |
 | [runs.py](runs.py) | 初始化数据库，推进运行状态，读写报告、历史列表和事件批次 |
 | [events.py](events.py) | 给 Trace 分配连续的 `seq` 和时间，保存可展示字段，运行结束时闭合打开的 span |
-| [app.py](../app.py) | 提供运行和历史接口，将事件按 `after_seq` 发给分析页 |
+| [api/runs.py](../api/runs.py) | 提供运行和历史接口，将事件按 `after_seq` 发给分析页 |
 
 ## 交付与回放
 
