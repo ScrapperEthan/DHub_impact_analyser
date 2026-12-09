@@ -186,7 +186,7 @@ Domain / Code 的每条事实应携带 evidence_ids。Graph State 或单次运�
 
 ![V1 在线流程。分析和 Chat 每次绑定资料快照，共享英文调查循环。分析校验英文评估后呈现报告，Chat 交付本轮回复和证据。](../diagrams/current-workflow.svg)
 
-`analyzer` 建立单次快照与运行时。分析按需标准化需求后进入 Main，Chat 带当前问题和历史进入 Main。在线的两条路径都走 `_run_online()` 的 `main` 和 `delegate` 节点。离线演示按固定路径调用相同的资料工具。 [运行入口](../../dhub/analyzer.py) · [Main](../../dhub/agents/main.py) · [模块依赖图](../../dhub/README.md#当前-v1-架构)
+`analyzer` 建立单次快照与运行时。分析按需标准化需求后进入 Main，Chat 带当前问题和历史进入 Main。在线的两条路径都走 `MainLoop` 的 `main` 和 `delegate` 节点。离线演示按固定路径调用相同的资料工具。 [运行入口](../../dhub/analyzer.py) · [Main](../../dhub/agents/main.py) · [调查循环](../../dhub/agents/main_loop.py) · [模块依赖图](../../dhub/README.md#当前-v1-架构)
 
 项目模式按已配置来源判断覆盖。Decision Process 调查优先使用 `decision-engine-instant-decision-svc` 的 `dev` 分支快照。缺少已配置来源或匹配的索引时，报告说明缺口。 [analyzer.py](../../dhub/analyzer.py) · [配置解析](../../dhub/config/settings.py)
 
@@ -198,9 +198,9 @@ Domain / Code 的每条事实应携带 evidence_ids。Graph State 或单次运�
 | 查业务规则或实现 | `delegate` → `Domain.run` 或 `Code.run` | 派单带具体问题、相关 Findings 和证据定位。显式任务附 `task_id`。调查员在本次快照上执行只读工具 |
 | 继续调查 | `delegate` → `main` | 追加 Findings 和证据索引。按需查找其他发现或在本次证据表复读，继续判断是否补查 |
 | 交付调查 | `main` → `END` | Chat 交付回复。分析保留 Findings、计划任务状态、证据引用和缺口 |
-| 生成、校验与呈现 | `_write_report()` → `ground_report()` → `render_assessment()` | Main 按需复核后独立生成英文评估，按阶段预算修复格式或精简重试，再按提交语言呈现 |
+| 生成、校验与呈现 | `write_report()` → `ground_report()` → `render_assessment()` | Main 按需复核后独立生成英文评估，按阶段预算修复格式或精简重试，再按提交语言呈现 |
 
-离线样例按固定顺序调查，并从首次 Code 调查保存的结果接着翻页。真实资料上的发现和报告质量仍需项目联调验证。 [Main](../../dhub/agents/main.py) · [Domain](../../dhub/agents/domain.py) · [Code](../../dhub/agents/code.py)
+离线样例按固定顺序调查，并从首次 Code 调查保存的结果接着翻页。真实资料上的发现和报告质量仍需项目联调验证。 [离线 Main](../../dhub/agents/offline.py) · [Domain](../../dhub/agents/domain.py) · [Code](../../dhub/agents/code.py)
 
 ### 6.2 从网页请求到报告
 

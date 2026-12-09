@@ -4,10 +4,13 @@ Main 决定查什么、何时补查、如何交付。Domain 和 Code 负责取�
 
 | 文件 | 职责 |
 | --- | --- |
-| [main.py](main.py) | `MainProcessImpactAnalyser` 管理在线调查循环。`analyze()` 负责英文需求、英文评估和终稿，`reply()` 负责聊天回复。两者有各自的离线入口 |
+| [main.py](main.py) | `MainProcessImpactAnalyser` 是 Main 的入口。`analyze()` 标准化英文需求、调查、校验评估并按语言交付，`reply()` 负责聊天回复 |
+| [main_loop.py](main_loop.py) | `MainLoop` 运行在线 `main` ⇄ `delegate` 循环，管理派单、计划更新和共享查询的计数，结束时闭合开放任务 |
+| [assessment.py](assessment.py) | 解析调查交接，复读指定证据后生成英文评估，负责格式修复、精简重试和中文说明 |
+| [offline.py](offline.py) | 离线 Demo 的固定调查和 Frequency Cap 聊天回答，调用与在线相同的资料工具 |
 | [domain.py](domain.py) | 核对文档中的业务规则、例外、版本差异和代码线索 |
 | [code.py](code.py) | 核对指定提交的实现、配置、调用依赖和现有测试 |
-| [planning.py](planning.py) | 校验计划目标、范围、任务 ID、状态和公开备注 |
+| [planning.py](planning.py) | 校验计划目标、范围、任务 ID、状态和公开备注，发布计划版本并在调查结束时把开放任务记为缺口 |
 | [runtime.py](runtime.py) | `AgentRuntime` 执行模型和工具调用，登记证据、共享查询和 Trace，每次模型调用前附上剩余预算 |
 | [budget.py](budget.py) | `RunBudget` 计算各阶段截止时间，`run_before_deadline()` 限制外部调用时长，`phase_issue()` 记录阶段诊断 |
 | [model_io.py](model_io.py) | 加载提示词，编码和解析 JSON，归一 Token 用量，把长度截断映射为错误码 |
@@ -17,7 +20,7 @@ Main 决定查什么、何时补查、如何交付。Domain 和 Code 负责取�
 
 ## 共享调查循环
 
-在线 `_run_online()` 在 `main` 和 `delegate` 两个节点间往返。`main` 读取已有 Findings，决定派单、发布计划或结束。`delegate` 执行计划、派单或共享查询工具，把结果放回 Main 的消息。LangGraph 的 `MainTurn` 保存本轮模型消息和输出，同次调查的 `State` 保存最新计划和带稳定 `finding_id` 的结构化 Findings。
+在线 `MainLoop.run()` 在 `main` 和 `delegate` 两个节点间往返。`main` 读取已有 Findings，决定派单、发布计划或结束。`delegate` 执行计划、派单或共享查询工具，把结果放回 Main 的消息。LangGraph 的 `MainTurn` 保存本轮模型消息和输出，同次调查的 `State` 保存最新计划和带稳定 `finding_id` 的结构化 Findings。
 
 简单请求可以直接答复或做一次隐式调查。发布计划后，派单必须带对应 Investigator 的 `task_id`，读取原文时登记的证据会挂回该任务。Main 可根据新证据修订计划。结束时仍开放的任务标为 `blocked`，公开原因进入缺口说明。 [计划、派单与事件契约](../../docs/contracts/api-ui-trace.md#调查计划事件)
 
@@ -35,4 +38,4 @@ Main 决定查什么、何时补查、如何交付。Domain 和 Code 负责取�
 
 Report 进入英文收尾或校验已有草稿时记录一次 `run.finalizing`。Chat 在运行终结时先发送已登记证据，最终回复失败时同时保留 Main 的阶段诊断和未完成任务的计划状态。Chat 独立收尾预留与可恢复终态属于 DHUB-004 阶段 B。 [状态与证据契约](../../docs/contracts/api-ui-trace.md)
 
-调整计划或派单时，一起检查 [update_plan.py](../tools/update_plan.py)、[delegation.py](../tools/utils/delegation.py) 和前端 [investigation.js](../static/investigation.js)。修改失败处理时，核对 `run.finished` 与聊天终点事件。 [相关测试](../../tests/README.md)
+调整计划或派单时，一起检查 [main_loop.py](main_loop.py)、[planning.py](planning.py)、[update_plan.py](../tools/update_plan.py)、[delegation.py](../tools/utils/delegation.py) 和前端 [investigation.js](../static/investigation.js)。修改失败处理时，核对 `run.finished` 与聊天终点事件。 [相关测试](../../tests/README.md)

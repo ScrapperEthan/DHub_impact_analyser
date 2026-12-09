@@ -37,6 +37,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 T = TypeVar("T")
+MAIN_AGENT = "main"
 MAX_RUN_TOOLS = 50
 MAX_INVESTIGATOR_TOOLS = 8
 MAX_DELEGATIONS = 50
@@ -138,7 +139,7 @@ class AgentRuntime:
         except RunDeadlineExceeded:
             raise self.budget.timeout(phase) from None
 
-    def issue(self, phase: Phase, parent: str, error: Exception, *, agent: str = "main", operation: str | None = None) -> dict:
+    def issue(self, phase: Phase, parent: str, error: Exception, *, agent: str = MAIN_AGENT, operation: str | None = None) -> dict:
         return phase_issue(
             self.emit, self.budget, phase, self.new_span("issue"), error, parent=parent,
             reason=self.safe_text(" ".join(str(error).split()), 240), agent=agent, operation=operation,
@@ -425,7 +426,7 @@ class AgentRuntime:
         return failure
 
     def chat(
-        self, messages: list[dict], tools: list[dict] | None = None, *, span: str, agent: str = "main",
+        self, messages: list[dict], tools: list[dict] | None = None, *, span: str, agent: str = MAIN_AGENT,
         phase: Phase = "investigation", operation: str = "model turn", counts: dict[str, int] | None = None,
     ) -> dict:
         start = now()

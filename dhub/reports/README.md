@@ -9,7 +9,7 @@
 3. [localization.py](localization.py) 的 `render_assessment()` 复制已校验结果。英文直接呈现。中文按获准路径采用非空译文。缺失、空白或类型不符的字段沿用英文，额外字段跳过。缩写、数字、标点和语言的差异均可交付，译文保真由写作指引和人工评审负责。
 4. `RunStore` 把英文评估、终稿及证据存入同一条运行。中文调用失败或该次调用未返回任何可用说明时，报告提供已校验的英文内容并标记 `localization_status: failed`，Trace 记录阶段和错误类型。 [运行存储](../store/README.md)
 
-[Main](../agents/main.py) 发起在线中文说明的无工具调用。[demo.py](demo.py) 生成离线 Frequency Cap 评估及对应中文说明，[locale.py](locale.py) 管理支持的语言和系统缺口文案。英文 Checklist、原始需求引文和来源定位可用于两版对照。 [语言与字段规则](../../docs/specs/v1/language.md)
+[assessment.py](../agents/assessment.py) 发起在线中文说明的无工具调用。[demo.py](demo.py) 生成离线 Frequency Cap 评估及对应中文说明，[locale.py](locale.py) 管理支持的语言和系统缺口文案。英文 Checklist、原始需求引文和来源定位可用于两版对照。 [语言与字段规则](../../docs/specs/v1/language.md)
 
 `report_status: completed` 表示已校验的正式评估，可有零条影响项。`evidence_only` 表示评估未完成且已有证据可回看，`failed` 表示缺少正式评估和可用证据。后两者使用 `render_unassessed()` 和降级文案，并可带 `report_issue`。在线调查可在外层保存 `investigation_findings`、`investigation_plan`。证据、精简交接和失败原因可随运行 JSON 读取。 [状态契约](../../docs/contracts/api-ui-trace.md#影响报告约定)
 
